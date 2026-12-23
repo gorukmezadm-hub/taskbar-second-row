@@ -44,6 +44,99 @@ static class Cizim {
     }
 }
 
+// Buyuk canli onizleme (DWM)
+class Onizleme : Form {
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct SIZE { public int W, H; }
+    [StructLayout(LayoutKind.Sequential)] struct OZELLIK { public uint bayrak; public RECT hedef, kaynak; public byte opak; [MarshalAs(UnmanagedType.Bool)] public bool gorunur; [MarshalAs(UnmanagedType.Bool)] public bool yalnizIc; }
+    [StructLayout(LayoutKind.Sequential)] struct YERLESIM { public int boy, bayrak, durum; public Point enk, enb; public RECT normal; }
+    [DllImport("dwmapi.dll")] static extern int DwmRegisterThumbnail(IntPtr hedef, IntPtr kaynak, out IntPtr id);
+    [DllImport("dwmapi.dll")] static extern int DwmUnregisterThumbnail(IntPtr id);
+    [DllImport("dwmapi.dll")] static extern int DwmQueryThumbnailSourceSize(IntPtr id, out SIZE s);
+    [DllImport("dwmapi.dll")] static extern int DwmUpdateThumbnailProperties(IntPtr id, ref OZELLIK o);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
+    [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref YERLESIM y);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    const int EN = 1120, BOY = 700; // en buyuk onizleme boyu (%100 olcekte)
+    public readonly IntPtr Kaynak; readonly string ad; readonly Icon simge; readonly bool acik; readonly int ust, kenar; IntPtr kucuk;
+    public Onizleme(Pencere p, Rectangle dugme, float olcek, bool acikTema) {
+        Kaynak = p.H; ad = p.Ad; simge = p.Simge; acik = acikTema; ust = (int)(30 * olcek); kenar = (int)(8 * olcek);
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Onizleme"; Font = new Font("Segoe UI", 9.5f);
+        int kod = DwmRegisterThumbnail(Handle, Kaynak, out kucuk); SIZE s = new SIZE(); if (kod == 0) DwmQueryThumbnailSourceSize(kucuk, out s);
+        if (IsIconic(Kaynak) || s.W < 50 || s.H < 50) { // kucultulmus pencerede asil boyu al
+            YERLESIM y = new YERLESIM(); y.boy = Marshal.SizeOf(typeof(YERLESIM));
+            if (GetWindowPlacement(Kaynak, ref y) && (s.W < 200 || s.H < 100)) {
+                Rectangle ek = Screen.FromPoint(new Point(y.normal.L + 10, y.normal.T + 10)).WorkingArea; bool tam = (y.bayrak & 2) != 0;
+                s.W = tam ? ek.Width : y.normal.R - y.normal.L; s.H = tam ? ek.Height : y.normal.B - y.normal.T;
+            }
+        }
+        Rectangle ekran = Screen.FromRectangle(dugme).Bounds; // ekrana sigmazsa kucult
+        double buy = olcek * Ayar.OnizBoy / 100, o = Math.Min(Math.Min(EN * buy, ekran.Width - 4 * kenar) / Math.Max(1, s.W), Math.Min(BOY * buy, dugme.Top - ekran.Top - ust - 3 * kenar) / Math.Max(1, s.H)); int w = Math.Max(1, (int)(s.W * o)), h = Math.Max(1, (int)(s.H * o));
+        int gw = Math.Max(w, (int)(260 * olcek)) + 2 * kenar, gh = h + ust + kenar; Rectangle e = Screen.FromRectangle(dugme).Bounds;
+        Bounds = new Rectangle(Math.Max(e.Left + kenar, Math.Min(dugme.X + dugme.Width / 2 - gw / 2, e.Right - gw - kenar)), Math.Max(e.Top, dugme.Top - gh - kenar), gw, gh);
+        if (kucuk != IntPtr.Zero) {
+            int x = (gw - w) / 2; OZELLIK z = new OZELLIK(); z.bayrak = 1 | 4 | 8; z.opak = 255; z.gorunur = true;
+            z.hedef.L = x; z.hedef.T = ust; z.hedef.R = x + w; z.hedef.B = ust + h; DwmUpdateThumbnailProperties(kucuk, ref z);
+        }
+    }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); int v = 2; try { DwmSetWindowAttribute(Handle, 33, ref v, 4); } catch { } }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x8; return c; } }
+    protected override void OnFormClosed(FormClosedEventArgs e) { if (kucuk != IntPtr.Zero) DwmUnregisterThumbnail(kucuk); kucuk = IntPtr.Zero; base.OnFormClosed(e); }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics; g.Clear(acik ? Color.FromArgb(243, 243, 246) : Color.FromArgb(43, 43, 46)); int s = ust / 2;
+        if (simge != null) try { g.DrawIcon(simge, new Rectangle(kenar + 2, (ust - s) / 2, s, s)); } catch { }
+        TextRenderer.DrawText(g, ad, Font, new Rectangle(kenar + s + 8, 0, Width - 2 * kenar - s - 8, ust), acik ? Color.Black : Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+    }
+}
+
+// Kisayol (.lnk) okuma/yazma; Unicode oldugu icin Turkce adlar bozulmaz
+static class Kisayol {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")] interface IShellLinkW {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n, IntPtr fd, uint f); void GetIDList(out IntPtr p); void SetIDList(IntPtr p);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n); void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n); void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n); void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetHotkey(out short k); void SetHotkey(short k); void GetShowCmd(out int c); void SetShowCmd(int c);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n, out int i); void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string s, int i);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string s, uint r); void Resolve(IntPtr h, uint f); void SetPath([MarshalAs(UnmanagedType.LPWStr)] string s);
+    }
+    public static string[] Oku(string yol) { // hedef, parametre, klasor, aciklama
+        IShellLinkW l = (IShellLinkW)new ShellLink(); ((System.Runtime.InteropServices.ComTypes.IPersistFile)l).Load(yol, 0);
+        StringBuilder a = new StringBuilder(1024), b = new StringBuilder(1024), c = new StringBuilder(1024), d = new StringBuilder(1024);
+        l.GetPath(a, 1024, IntPtr.Zero, 0); l.GetArguments(b, 1024); l.GetWorkingDirectory(c, 1024); l.GetDescription(d, 1024);
+        return new string[] { a.ToString(), b.ToString(), c.ToString(), d.ToString() };
+    }
+    public static void Yaz(string yol, string hedef) {
+        IShellLinkW l = (IShellLinkW)new ShellLink(); l.SetPath(hedef); l.SetWorkingDirectory(System.IO.Path.GetDirectoryName(hedef));
+        ((System.Runtime.InteropServices.ComTypes.IPersistFile)l).Save(yol, true);
+    }
+    public static void Aciklama(string yol, string s) {
+        IShellLinkW l = (IShellLinkW)new ShellLink(); System.Runtime.InteropServices.ComTypes.IPersistFile p = (System.Runtime.InteropServices.ComTypes.IPersistFile)l;
+        p.Load(yol, 2); l.SetDescription(s); p.Save(yol, true);
+    }
+    public static bool Gizli(string yol) { try { string a = Oku(yol)[3]; return a == "gizli" || a == "hidden"; } catch { return false; } }
+    public static bool Betik(string yol) { try { string h = Oku(yol)[0].ToLowerInvariant(); return h.EndsWith(".bat") || h.EndsWith(".cmd"); } catch { return false; } }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SHFILEOPSTRUCT { public IntPtr hwnd; public uint islem; public string kimden, kime; public ushort bayrak; public int iptal; public IntPtr esleme; public string baslik; }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperation(ref SHFILEOPSTRUCT s);
+    public static bool CopeAt(string yol) { SHFILEOPSTRUCT s = new SHFILEOPSTRUCT(); s.islem = 3; s.kimden = yol + "\0"; s.bayrak = 0x40 | 0x10 | 0x4 | 0x400; return SHFileOperation(ref s) == 0; } // geri alinabilir
+}
+
+// Sag tik menusu: cubuk hic etkin pencere olmadigi icin disariya tiklaninca kendimiz kapatiriz
+static class Menu2 {
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    public static void Goster(ContextMenuStrip m, Control c, Point n) {
+        System.Windows.Forms.Timer s = new System.Windows.Forms.Timer(); s.Interval = 40; bool birakildi = false;
+        s.Tick += delegate {
+            bool basili = (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0; if (!basili) birakildi = true;
+            if (basili && birakildi && !m.Bounds.Contains(Cursor.Position)) m.Close();
+        };
+        m.Closed += delegate { s.Dispose(); }; s.Start(); m.Show(c, n, ToolStripDropDownDirection.AboveLeft);
+    }
+}
+
 class KutuPenceresi : Form {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
     readonly float olcek;
@@ -51,42 +144,350 @@ class KutuPenceresi : Form {
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
     readonly List<string> dosya = new List<string>(); readonly List<Icon> simge = new List<Icon>();
     readonly System.Windows.Forms.Timer saat = new System.Windows.Forms.Timer();
-    readonly Action<string> calistir; readonly bool acik; readonly int satirBoyu, kenar, sb; int ustunde = -1;
-    public KutuPenceresi(string klasor, Rectangle dugme, float olcek, bool acikTema, Action<string> c) {
-        this.olcek = olcek; calistir = c; acik = acikTema; satirBoyu = (int)(38 * olcek); kenar = (int)(6 * olcek); sb = (int)(24 * olcek);
-        foreach (string y in System.IO.Directory.GetFiles(klasor)) if (!y.EndsWith("desktop.ini", StringComparison.OrdinalIgnoreCase)) dosya.Add(y);
-        dosya.Sort(StringComparer.CurrentCultureIgnoreCase);
-        foreach (string y in dosya) { Icon i = null; try { i = Icon.ExtractAssociatedIcon(y); } catch { } simge.Add(i); }
+    readonly Action<string> calistir; readonly Action ekle; readonly ToolTip ipucu = new ToolTip(); readonly int bas; bool menuAcik, artiUstunde; Rectangle dugme; readonly string yer;
+    Rectangle Arti { get { int b = bas - kenar / 2; return new Rectangle(Width - kenar - b, kenar, b, b); } }
+    readonly bool acik; readonly int satirBoyu, kenar, sb; int ustunde = -1;
+    public KutuPenceresi(string klasor, Rectangle dugme, float olcek, bool acikTema, Action<string> c, Action ekleme) {
+        this.olcek = olcek; this.dugme = dugme; yer = klasor; calistir = c; ekle = ekleme; acik = acikTema;
+        satirBoyu = (int)(38 * olcek); kenar = (int)(6 * olcek); sb = (int)(24 * olcek); bas = (int)(30 * olcek);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Hizli erisim kutusu"; Font = new Font("Segoe UI", 10f);
-        int en = (int)(230 * olcek), boy = Math.Max(1, dosya.Count) * satirBoyu + 2 * kenar;
-        Bounds = new Rectangle(dugme.Right - en, dugme.Top - boy - kenar, en, boy);
+        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Hizli erisim kutusu"; Font = new Font("Segoe UI", 10f); Doldur();
         saat.Interval = 40; saat.Tick += delegate { // disariya tiklaninca kapan
             bool basili = (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0;
-            if (basili && !Bounds.Contains(Cursor.Position) && !dugme.Contains(Cursor.Position)) Close();
+            if (basili && !menuAcik && !Bounds.Contains(Cursor.Position) && !this.dugme.Contains(Cursor.Position)) Close();
         };
         saat.Start();
+    }
+    void Doldur() {
+        foreach (Icon i in simge) if (i != null) i.Dispose(); simge.Clear(); dosya.Clear(); ustunde = -1;
+        foreach (string y in System.IO.Directory.GetFiles(yer)) if (!y.EndsWith("desktop.ini", StringComparison.OrdinalIgnoreCase)) dosya.Add(y);
+        dosya.Sort(StringComparer.CurrentCultureIgnoreCase);
+        foreach (string y in dosya) { Icon i = null; try { i = Icon.ExtractAssociatedIcon(y); } catch { } simge.Add(i); }
+        int en = (int)(240 * olcek), boy = bas + Math.Max(1, dosya.Count) * satirBoyu + 2 * kenar;
+        Bounds = new Rectangle(dugme.Right - en, dugme.Top - boy - kenar, en, boy); Invalidate();
     }
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x8; return c; } }
     protected override void WndProc(ref Message m) { if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } base.WndProc(ref m); }
     protected override void OnFormClosed(FormClosedEventArgs e) { saat.Dispose(); foreach (Icon i in simge) if (i != null) i.Dispose(); base.OnFormClosed(e); }
-    int Sira(Point n) { int i = (n.Y - kenar) / satirBoyu; return n.Y >= kenar && i < dosya.Count ? i : -1; }
-    protected override void OnMouseMove(MouseEventArgs e) { int i = Sira(e.Location); if (i != ustunde) { ustunde = i; Invalidate(); } }
-    protected override void OnMouseLeave(EventArgs e) { ustunde = -1; Invalidate(); }
+    int Sira(Point n) { int i = (n.Y - kenar - bas) / satirBoyu; return n.Y >= kenar + bas && i < dosya.Count ? i : -1; }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        int i = Sira(e.Location); bool a = Arti.Contains(e.Location); if (i == ustunde && a == artiUstunde) return;
+        if (a != artiUstunde) ipucu.SetToolTip(this, a ? Cubuk.D("K\u0131sayol ekle", "Add shortcut") : "");
+        ustunde = i; artiUstunde = a; Invalidate();
+    }
+    protected override void OnMouseLeave(EventArgs e) { ustunde = -1; artiUstunde = false; Invalidate(); }
+    void SagMenu(string y, Point n) {
+        ContextMenuStrip m = new ContextMenuStrip();
+        if (y.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && Kisayol.Betik(y)) {
+            bool g = Kisayol.Gizli(y); ToolStripMenuItem o = new ToolStripMenuItem(Cubuk.D("Siyah pencere a\u00e7madan \u00e7al\u0131\u015ft\u0131r", "Run without a console window"));
+            o.Checked = g; o.Click += delegate { try { Kisayol.Aciklama(y, g ? "" : Cubuk.D("gizli", "hidden")); } catch { } }; m.Items.Add(o);
+        }
+        m.Items.Add(Cubuk.D("Kutudan \u00e7\u0131kar", "Remove from box"), null, delegate { if (Kisayol.CopeAt(y)) Doldur(); });
+        m.Closed += delegate { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { menuAcik = false; }); }; menuAcik = true; Menu2.Goster(m, this, n);
+    }
     protected override void OnMouseUp(MouseEventArgs e) {
-        int i = Sira(e.Location); if (e.Button != MouseButtons.Left || i < 0) return;
+        int i = Sira(e.Location);
+        if (e.Button == MouseButtons.Left && Arti.Contains(e.Location)) { Close(); ekle(); return; }
+        if (e.Button == MouseButtons.Right && i >= 0) { SagMenu(dosya[i], e.Location); return; }
+        if (e.Button != MouseButtons.Left || i < 0) return;
         string y = dosya[i]; Close(); calistir(y);
     }
     protected override void OnPaint(PaintEventArgs e) {
         Graphics g = e.Graphics; g.Clear(acik ? Color.FromArgb(246, 246, 248) : Color.FromArgb(43, 43, 43));
         Color yazi = acik ? Color.Black : Color.White; TextFormatFlags b = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-        if (dosya.Count == 0) TextRenderer.DrawText(g, Cubuk.D("Kutu bo\u015f", "No shortcuts yet"), Font, ClientRectangle, yazi, b | TextFormatFlags.HorizontalCenter);
+        TextRenderer.DrawText(g, Cubuk.D("K\u0131sayollar", "Shortcuts"), Font, new Rectangle(2 * kenar, kenar, Width - 2 * bas, bas - kenar / 2), acik ? Color.FromArgb(95, 95, 100) : Color.FromArgb(170, 170, 175), b);
+        Rectangle ar = Arti; Cizim.Dugme(g, ar, artiUstunde ? Color.FromArgb(250, 168, 60) : acik ? Color.FromArgb(232, 232, 237) : Color.FromArgb(66, 67, 72), olcek, acik, 6);
+        using (Pen k = new Pen(artiUstunde ? Color.White : yazi, 2 * olcek)) { float mx = ar.X + ar.Width / 2f, my = ar.Y + ar.Height / 2f, u = ar.Width * 0.22f; g.DrawLine(k, mx - u, my, mx + u, my); g.DrawLine(k, mx, my - u, mx, my + u); }
+        if (dosya.Count == 0) TextRenderer.DrawText(g, Cubuk.D("Kutu bo\u015f, + ile ekle", "Empty. Add with +"), Font, new Rectangle(0, bas, Width, Height - bas), yazi, b | TextFormatFlags.HorizontalCenter);
         for (int i = 0; i < dosya.Count; i++) {
-            Rectangle r = new Rectangle(kenar, kenar + i * satirBoyu, Width - 2 * kenar, satirBoyu);
+            Rectangle r = new Rectangle(kenar, kenar + bas + i * satirBoyu, Width - 2 * kenar, satirBoyu);
             if (i == ustunde) Cizim.Dugme(g, Rectangle.Inflate(r, -1, -2), acik ? Color.FromArgb(236, 236, 240) : Color.FromArgb(72, 72, 76), olcek, acik, 6);
             if (simge[i] != null) g.DrawIcon(simge[i], new Rectangle(r.X + kenar, r.Y + (r.Height - sb) / 2, sb, sb));
             TextRenderer.DrawText(g, System.IO.Path.GetFileNameWithoutExtension(dosya[i]), Font, new Rectangle(r.X + 2 * kenar + sb, r.Y, r.Width - 3 * kenar - sb, r.Height), yazi, b);
+        }
+    }
+}
+
+// Arayuz dilleri. Yeni dil: Kod, Ad, her satira bir ceviri ve bir kilavuz eklenir
+static class Dil {
+    public static readonly string[] Kod = { "tr", "en", "fr", "es", "de", "it", "pt", "da" };
+    public static readonly string[] Ad = { "Türkçe", "English", "Français", "Español", "Deutsch", "Italiano", "Português", "Dansk" };
+    // secilmediyse: "Kutu" klasoru varsa Turkce, yoksa Windows'un dili, o da yoksa Ingilizce
+    static readonly int kendi = System.IO.Directory.Exists(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Kutu")) ? 0 : Math.Max(-1, Array.IndexOf(Kod, System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName));
+    public static int No { get { int i = Array.IndexOf(Kod, Ayar.Dili); return i >= 0 ? i : kendi >= 0 ? kendi : 1; } }
+    public static string Cevir(string tr, string en) { int n = No; string[] c; return n == 0 ? tr : n > 1 && ceviri.TryGetValue(en, out c) ? c[n - 2] : en; }
+    static readonly Dictionary<string, string[]> ceviri = new Dictionary<string, string[]> { // Ingilizcesi: fr, es, de, it, pt, da
+        { "Run without a console window", new string[] { "Exécuter sans fenêtre de console", "Ejecutar sin ventana de consola", "Ohne Konsolenfenster ausführen", "Esegui senza finestra della console", "Executar sem janela de consola", "Kør uden konsolvindue" } },
+        { "Remove from box", new string[] { "Retirer de la boîte", "Quitar de la caja", "Aus der Box entfernen", "Rimuovi dal riquadro", "Remover da caixa", "Fjern fra boksen" } },
+        { "Add shortcut", new string[] { "Ajouter un raccourci", "Añadir acceso directo", "Verknüpfung hinzufügen", "Aggiungi collegamento", "Adicionar atalho", "Tilføj genvej" } },
+        { "Shortcuts", new string[] { "Raccourcis", "Accesos directos", "Verknüpfungen", "Collegamenti", "Atalhos", "Genveje" } },
+        { "Empty. Add with +", new string[] { "Vide. Ajouter avec +", "Vacía. Añade con +", "Leer. Mit + hinzufügen", "Vuoto. Aggiungi con +", "Vazia. Adicione com +", "Tom. Tilføj med +" } },
+        { " s", new string[] { " s", " s", " s", " s", " s", " s" } },
+        { "Preview", new string[] { "Aperçu", "Vista previa", "Vorschau", "Anteprima", "Pré-visualização", "Forhåndsvisning" } },
+        { "Show window preview", new string[] { "Afficher l'aperçu", "Mostrar vista previa", "Fenstervorschau anzeigen", "Mostra anteprima", "Mostrar pré-visualização", "Vis forhåndsvisning" } },
+        { "Delay", new string[] { "Délai", "Espera", "Wartezeit", "Attesa", "Espera", "Ventetid" } },
+        { "Preview size", new string[] { "Taille de l'aperçu", "Tamaño de la vista previa", "Vorschaugröße", "Dimensione anteprima", "Tamanho da pré-visualização", "Størrelse" } },
+        { "Notification light", new string[] { "Voyant de notification", "Luz de notificación", "Benachrichtigungslicht", "Luce di notifica", "Luz de notificação", "Notifikationslys" } },
+        { "Show light", new string[] { "Afficher le voyant", "Mostrar luz", "Licht anzeigen", "Mostra luce", "Mostrar luz", "Vis lys" } },
+        { "Colour speed", new string[] { "Vitesse des couleurs", "Velocidad del color", "Farbgeschwindigkeit", "Velocità dei colori", "Velocidade da cor", "Farvehastighed" } },
+        { "Buttons", new string[] { "Boutons", "Botones", "Schaltflächen", "Pulsanti", "Botões", "Knapper" } },
+        { "Button size", new string[] { "Taille des boutons", "Tamaño de los botones", "Größe der Schaltflächen", "Dimensione pulsanti", "Tamanho dos botões", "Knapstørrelse" } },
+        { "Widest when few windows are open", new string[] { "Largeur max. avec peu de fenêtres", "Ancho máx. con pocas ventanas", "Max. Breite bei wenigen Fenstern", "Larghezza max. con poche finestre", "Largura máx. com poucas janelas", "Maks. bredde ved få vinduer" } },
+        { "Reset to defaults", new string[] { "Valeurs par défaut", "Restablecer valores", "Auf Standard zurücksetzen", "Ripristina predefiniti", "Repor predefinições", "Gendan standard" } },
+        { "Choose a program or file to add", new string[] { "Choisissez un programme ou un fichier à ajouter", "Elige un programa o archivo para añadir", "Programm oder Datei zum Hinzufügen wählen", "Scegli un programma o file da aggiungere", "Escolha um programa ou ficheiro a adicionar", "Vælg et program eller en fil, der skal tilføjes" } },
+        { "All files", new string[] { "Tous les fichiers", "Todos los archivos", "Alle Dateien", "Tutti i file", "Todos os ficheiros", "Alle filer" } },
+        { "Could not add: ", new string[] { "Ajout impossible : ", "No se pudo añadir: ", "Hinzufügen nicht möglich: ", "Impossibile aggiungere: ", "Não foi possível adicionar: ", "Kunne ikke tilføjes: " } },
+        { " failed", new string[] { " a échoué", " ha fallado", " ist fehlgeschlagen", " non riuscito", " falhou", " mislykkedes" } },
+        { " ready, paste with Ctrl+V", new string[] { " prêt, collez avec Ctrl+V", " listo, pega con Ctrl+V", " bereit, mit Strg+V einfügen", " pronto, incolla con Ctrl+V", " pronto, cole com Ctrl+V", " klar, indsæt med Ctrl+V" } },
+        { " done", new string[] { " terminé", " listo", " fertig", " completato", " concluído", " færdig" } },
+        { " could not be opened: ", new string[] { " n'a pas pu être ouvert : ", " no se pudo abrir: ", " konnte nicht geöffnet werden: ", " non può essere aperto: ", " não pôde ser aberto: ", " kunne ikke åbnes: " } },
+        { "Settings", new string[] { "Paramètres", "Ajustes", "Einstellungen", "Impostazioni", "Definições", "Indstillinger" } },
+        { "Close window: ", new string[] { "Fermer la fenêtre : ", "Cerrar ventana: ", "Fenster schließen: ", "Chiudi finestra: ", "Fechar janela: ", "Luk vindue: " } },
+        { "Open shortcuts folder", new string[] { "Ouvrir le dossier des raccourcis", "Abrir carpeta de accesos directos", "Verknüpfungsordner öffnen", "Apri cartella collegamenti", "Abrir pasta de atalhos", "Åbn genvejsmappen" } },
+        { "Exit second row", new string[] { "Fermer la deuxième barre", "Cerrar la segunda barra", "Zweite Leiste beenden", "Chiudi la seconda barra", "Fechar a segunda barra", "Luk den anden linje" } },
+        { "Language", new string[] { "Langue", "Idioma", "Sprache", "Lingua", "Idioma", "Sprog" } },
+        { "Quick guide", new string[] { "Guide rapide", "Guía rápida", "Kurzanleitung", "Guida rapida", "Guia rápido", "Kort vejledning" } },
+    };
+    public static readonly string[][] Kilavuz = { // baslik, metin; {0} = onizleme bekleme suresi
+        new string[] { "Pencereler", "Her açık pencere kendi adıyla bir düğmedir. Tıkla, pencere gelir; bir daha tıkla, küçülür. Kapatmak için sağ tıkla.",
+            "Çizgiler", "Mavi: seçili pencere. Açık mavi: hiçbiri seçili değilken en üstte görünen pencere. Akan renkler: yeni bildirim.",
+            "Önizleme", "Bir düğmenin üstünde {0} bekle, büyük önizleme açılır. Sonra öbür düğmelerde beklemeden açılır. Herhangi bir yere tıklayınca süre baştan başlar.",
+            "Turuncu kutu", "Kısayolların burada durur. + ile ekle. Kısayola sağ tıklayıp kutudan çıkar; asıl dosya silinmez.",
+            "Ayarlar", "En sağdaki ince çizgiye tıkla. Değişiklikler kendiliğinden kaydedilir. Çubuğu kapatmak için boş bir yerine sağ tıkla." },
+        new string[] { "Windows", "Every open window has its own button with its name. Click to bring it up, click again to minimise it. Right-click to close it.",
+            "Lines", "Blue: the selected window. Light blue: the topmost visible window when none is selected. Flowing colours: a new notification.",
+            "Preview", "Rest on a button for {0} to open a large preview. After that, other buttons open theirs at once. Any click starts the delay again.",
+            "Orange box", "Your shortcuts. Add one with +. Right-click a shortcut to remove it; the original file is not deleted.",
+            "Settings", "Click the thin line at the far right. Changes are saved automatically. To exit, right-click an empty part of the bar." },
+        new string[] { "Fenêtres", "Chaque fenêtre ouverte a son bouton, avec son nom. Cliquez pour l'afficher, cliquez encore pour la réduire. Clic droit pour la fermer.",
+            "Lignes", "Bleu : la fenêtre sélectionnée. Bleu clair : la fenêtre visible au premier plan si aucune n'est sélectionnée. Couleurs mouvantes : nouvelle notification.",
+            "Aperçu", "Restez {0} sur un bouton pour ouvrir un grand aperçu. Ensuite, les autres s'ouvrent aussitôt. Tout clic relance le délai.",
+            "Boîte orange", "Vos raccourcis. Ajoutez-en avec +. Clic droit sur un raccourci pour le retirer ; le fichier d'origine n'est pas supprimé.",
+            "Paramètres", "Cliquez sur la fine ligne tout à droite. Les changements sont enregistrés automatiquement. Pour quitter, clic droit sur une zone vide de la barre." },
+        new string[] { "Ventanas", "Cada ventana abierta tiene su botón con su nombre. Haz clic para mostrarla y otra vez para minimizarla. Clic derecho para cerrarla.",
+            "Líneas", "Azul: la ventana seleccionada. Azul claro: la ventana visible en primer plano si no hay ninguna seleccionada. Colores en movimiento: nueva notificación.",
+            "Vista previa", "Quédate {0} sobre un botón para abrir una vista previa grande. Después, las demás se abren al instante. Cualquier clic reinicia la espera.",
+            "Caja naranja", "Tus accesos directos. Añade con +. Clic derecho en uno para quitarlo; el archivo original no se borra.",
+            "Ajustes", "Haz clic en la línea fina del extremo derecho. Los cambios se guardan solos. Para salir, clic derecho en una zona vacía de la barra." },
+        new string[] { "Fenster", "Jedes offene Fenster hat eine Schaltfläche mit seinem Namen. Klicken holt es nach vorn, erneutes Klicken minimiert es. Rechtsklick zum Schließen.",
+            "Linien", "Blau: das ausgewählte Fenster. Hellblau: das oberste sichtbare Fenster, wenn keines ausgewählt ist. Fließende Farben: neue Benachrichtigung.",
+            "Vorschau", "{0} auf einer Schaltfläche verweilen, dann öffnet sich eine große Vorschau. Danach öffnen sich die anderen sofort. Jeder Klick startet die Wartezeit neu.",
+            "Orange Box", "Ihre Verknüpfungen. Mit + hinzufügen. Rechtsklick auf eine Verknüpfung entfernt sie; die Originaldatei bleibt erhalten.",
+            "Einstellungen", "Auf die dünne Linie ganz rechts klicken. Änderungen werden automatisch gespeichert. Zum Beenden Rechtsklick auf eine leere Stelle der Leiste." },
+        new string[] { "Finestre", "Ogni finestra aperta ha un pulsante con il suo nome. Fai clic per mostrarla, ancora clic per ridurla. Clic destro per chiuderla.",
+            "Linee", "Blu: la finestra selezionata. Azzurro: la finestra visibile in primo piano se nessuna è selezionata. Colori in movimento: nuova notifica.",
+            "Anteprima", "Resta {0} su un pulsante per aprire una grande anteprima. Poi le altre si aprono subito. Qualsiasi clic fa ripartire l'attesa.",
+            "Riquadro arancione", "I tuoi collegamenti. Aggiungi con +. Clic destro su un collegamento per rimuoverlo; il file originale non viene eliminato.",
+            "Impostazioni", "Fai clic sulla linea sottile all'estrema destra. Le modifiche si salvano da sole. Per uscire, clic destro su un punto vuoto della barra." },
+        new string[] { "Janelas", "Cada janela aberta tem um botão com o seu nome. Clique para a mostrar e clique de novo para a minimizar. Clique direito para a fechar.",
+            "Linhas", "Azul: a janela selecionada. Azul-claro: a janela visível em primeiro plano quando nenhuma está selecionada. Cores em movimento: nova notificação.",
+            "Pré-visualização", "Fique {0} sobre um botão para abrir uma pré-visualização grande. Depois, as outras abrem de imediato. Qualquer clique reinicia a espera.",
+            "Caixa laranja", "Os seus atalhos. Adicione com +. Clique direito num atalho para o remover; o ficheiro original não é apagado.",
+            "Definições", "Clique na linha fina à direita. As alterações são guardadas automaticamente. Para sair, clique direito numa zona vazia da barra." },
+        new string[] { "Vinduer", "Hvert åbent vindue har sin egen knap med navn. Klik for at vise det, klik igen for at minimere det. Højreklik for at lukke det.",
+            "Linjer", "Blå: det valgte vindue. Lyseblå: det øverste synlige vindue, når intet er valgt. Farver i bevægelse: ny notifikation.",
+            "Forhåndsvisning", "Hold musen {0} over en knap for at åbne en stor forhåndsvisning. Derefter åbner de andre med det samme. Ethvert klik starter ventetiden forfra.",
+            "Orange boks", "Dine genveje. Tilføj med +. Højreklik på en genvej for at fjerne den; den oprindelige fil slettes ikke.",
+            "Indstillinger", "Klik på den tynde linje længst til højre. Ændringer gemmes automatisk. Afslut ved at højreklikke på et tomt sted på linjen." },
+    };
+}
+
+// Kisa kullanim kilavuzu: ayar penceresinin soluna acilir
+class YardimPenceresi : Form {
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
+    readonly bool acik; readonly float k; readonly string[] metin = Dil.Kilavuz[Dil.No]; readonly Font kalin = new Font("Segoe UI Semibold", 9.5f), baslik = new Font("Segoe UI Semibold", 11f); bool carpida;
+    const TextFormatFlags B = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+    int P(int v) { return (int)Math.Round(v * k); }
+    Rectangle Carpi { get { return new Rectangle(Width - P(36), P(10), P(26), P(26)); } }
+    public YardimPenceresi(float dpi, bool acikTema) {
+        k = dpi; acik = acikTema; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Kullanim kilavuzu"; Font = new Font("Segoe UI", 9.5f); Width = P(380);
+        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Height = Ciz(g, false) + P(8);
+    }
+    int Ciz(Graphics g, bool boya) { // ayni yol hem olcer hem cizer
+        int x = P(18), w = Width - 2 * x, y = P(46); Color yazi = acik ? Color.Black : Color.FromArgb(235, 235, 238);
+        for (int i = 0; i + 1 < metin.Length; i += 2) {
+            string m = string.Format(metin[i + 1], Ayar.Bekleme.ToString("0.#") + Cubuk.D(" sn", " s"));
+            if (boya) TextRenderer.DrawText(g, metin[i], kalin, new Point(x, y), Color.FromArgb(40, 150, 255), B); y += P(20);
+            int h = TextRenderer.MeasureText(g, m, Font, new Size(w, 10000), B).Height; if (boya) TextRenderer.DrawText(g, m, Font, new Rectangle(x, y, w, h + P(2)), yazi, B); y += h + P(11);
+        }
+        return y;
+    }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); int v = 2; try { DwmSetWindowAttribute(Handle, 33, ref v, 4); } catch { } }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x8; return c; } }
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } base.WndProc(ref m); }
+    protected override void OnFormClosed(FormClosedEventArgs e) { kalin.Dispose(); baslik.Dispose(); base.OnFormClosed(e); }
+    protected override void OnMouseMove(MouseEventArgs e) { bool c = Carpi.Contains(e.Location); if (c != carpida) { carpida = c; Invalidate(); } }
+    protected override void OnMouseLeave(EventArgs e) { carpida = false; Invalidate(); }
+    protected override void OnMouseUp(MouseEventArgs e) { if (Carpi.Contains(e.Location)) Close(); }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics; g.Clear(acik ? Color.FromArgb(246, 246, 248) : Color.FromArgb(43, 43, 46)); g.SmoothingMode = SmoothingMode.AntiAlias; Color yazi = acik ? Color.Black : Color.White;
+        TextRenderer.DrawText(g, Cubuk.D("Kısa kullanım kılavuzu", "Quick guide"), baslik, new Rectangle(P(18), P(10), Width - P(60), P(26)), yazi, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        Rectangle c = Carpi; if (carpida) Cizim.Dugme(g, c, acik ? Color.FromArgb(232, 232, 237) : Color.FromArgb(82, 84, 90), k, acik, 6);
+        float u = P(5), mx = c.X + c.Width / 2f, my = c.Y + c.Height / 2f; using (Pen p = new Pen(yazi, 1.5f * k)) { g.DrawLine(p, mx - u, my - u, mx + u, my + u); g.DrawLine(p, mx - u, my + u, mx + u, my - u); }
+        Ciz(g, true);
+    }
+}
+
+// Ayarlar: programin yanindaki settings.ini dosyasinda durur
+static class Ayar {
+    public static string Dili = ""; public static bool OnizAcik, IsikAcik; public static double Bekleme, OnizBoy, RenkHizi, DugmeBoy, Genisleme;
+    static string Dosya { get { return System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini"); } }
+    static Ayar() { Varsayilan(); }
+    public static void Varsayilan() { OnizAcik = IsikAcik = true; Bekleme = 2; OnizBoy = 100; RenkHizi = 1; DugmeBoy = 90; Genisleme = 2; }
+    static double Oku(string s, double az, double cok, double ilk) {
+        double v; return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) && v >= az && v <= cok ? v : ilk;
+    }
+    public static void Yukle() {
+        try {
+            if (!System.IO.File.Exists(Dosya)) return;
+            foreach (string s in System.IO.File.ReadAllLines(Dosya)) {
+                int i = s.IndexOf('='); if (i < 1) continue; string a = s.Substring(0, i).Trim(), v = s.Substring(i + 1).Trim();
+                if (a == "language") Dili = v; else if (a == "preview") OnizAcik = v != "0"; else if (a == "light") IsikAcik = v != "0";
+                else if (a == "preview_delay") Bekleme = Oku(v, 0.5, 5, 2); else if (a == "preview_size") OnizBoy = Oku(v, 40, 150, 100);
+                else if (a == "light_speed") RenkHizi = Oku(v, 0.2, 3, 1); else if (a == "button_size") DugmeBoy = Oku(v, 50, 140, 90);
+                else if (a == "max_width") Genisleme = Oku(v, 1, 3, 2);
+            }
+        } catch { }
+    }
+    public static void Kaydet() {
+        try {
+            System.IO.File.WriteAllText(Dosya, string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "language={7}\r\npreview={0}\r\npreview_delay={1}\r\npreview_size={2}\r\nlight={3}\r\nlight_speed={4}\r\nbutton_size={5}\r\nmax_width={6}\r\n",
+                OnizAcik ? 1 : 0, Bekleme, OnizBoy, IsikAcik ? 1 : 0, RenkHizi, DugmeBoy, Genisleme, Dili));
+        } catch { }
+    }
+}
+
+class AyarSatiri {
+    public int Tip; public string Ad; public Func<double> Al; public Action<double> Ver; public Func<double, string> Yaz; public Func<bool> Etkin;
+    public double Az, Cok, Adim, Ilk; public bool BirakincaUygula; public Rectangle Yer; // Tip: 0 baslik, 1 anahtar, 2 kaydirici, 3 renk ornegi, 4 dugme, 5 dil, 6 pencere basligi ve ?
+}
+
+class AyarPenceresi : Form {
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
+    readonly List<AyarSatiri> satirlar = new List<AyarSatiri>(); readonly System.Windows.Forms.Timer saat = new System.Windows.Forms.Timer();
+    readonly Action<bool> degisti; readonly Action dilDegisti; YardimPenceresi yardim; bool menuAcik; readonly bool acik; readonly float k; int suruk = -1, ustunde = -1; double gecici;
+    readonly Font kalin = new Font("Segoe UI Semibold", 9.5f), baslik = new Font("Segoe UI Semibold", 11f);
+    int P(int v) { return (int)Math.Round(v * k); }
+    Rectangle Soru { get { return new Rectangle(Width - P(18) - P(26), P(10), P(26), P(26)); } }
+    public bool YardimAcik { get { return yardim != null && !yardim.IsDisposed; } }
+    public void YardimAcKapat() {
+        if (YardimAcik) { yardim.Close(); yardim = null; Invalidate(); return; }
+        yardim = new YardimPenceresi(k, acik); yardim.FormClosed += delegate { Invalidate(); }; YardimYanas(); yardim.Show(); Invalidate();
+    }
+    void YardimYanas() { if (YardimAcik) yardim.Location = new Point(Math.Max(0, Left - yardim.Width - P(8)), Math.Max(0, Bottom - yardim.Height)); }
+    void DilMenusu(Rectangle r) {
+        ContextMenuStrip m = new ContextMenuStrip();
+        for (int i = 0; i < Dil.Kod.Length; i++) {
+            string kod = Dil.Kod[i]; ToolStripMenuItem o = new ToolStripMenuItem(Dil.Ad[i]); o.Checked = i == Dil.No;
+            o.Click += delegate { Ayar.Dili = kod; Ayar.Kaydet(); dilDegisti(); }; m.Items.Add(o);
+        }
+        m.Closed += delegate { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { menuAcik = false; }); }; menuAcik = true; Menu2.Goster(m, this, new Point(r.Right, r.Y));
+    }
+    void Ekle(int tip, string ad, int boy, Func<double> al, Action<double> ver, double az, double cok, double adim, double ilk, Func<double, string> yaz, Func<bool> etkin) {
+        int y = satirlar.Count == 0 ? P(10) : satirlar[satirlar.Count - 1].Yer.Bottom; AyarSatiri s = new AyarSatiri();
+        s.Tip = tip; s.Ad = ad; s.Al = al; s.Ver = ver; s.Az = az; s.Cok = cok; s.Adim = adim; s.Ilk = ilk; s.Yaz = yaz; s.Etkin = etkin;
+        s.Yer = new Rectangle(P(18), y, P(324), P(boy)); satirlar.Add(s);
+    }
+    public AyarPenceresi(Rectangle dugme, float dpi, bool acikTema, Action<bool> degisince, Action dilDegisince) {
+        degisti = degisince; dilDegisti = dilDegisince; acik = acikTema; k = dpi;
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Cubuk ayarlari"; Font = new Font("Segoe UI", 9.5f);
+        Func<double, string> yuzde = delegate(double v) { return "%" + v.ToString("0"); }, kat = delegate(double v) { return v.ToString("0.0") + "x"; };
+        if (Dil.No != 0) yuzde = delegate(double v) { return v.ToString("0") + "%"; };
+        Func<double, string> sn = delegate(double v) { return v.ToString("0.0") + Cubuk.D(" sn", " s"); };
+        Func<bool> hep = delegate { return true; }, onizVar = delegate { return Ayar.OnizAcik; }, isikVar = delegate { return Ayar.IsikAcik; };
+        Ekle(6, Cubuk.D("Ayarlar", "Settings"), 34, null, null, 0, 0, 0, 0, null, hep);
+        string dilAdi = Cubuk.D("Dil", "Language"); // yanlis dil secilirse de bulunsun
+        Ekle(5, dilAdi == "Language" ? dilAdi : dilAdi + " (Language)", 34, null, null, 0, 0, 0, 0, null, hep);
+        Ekle(0, Cubuk.D("\u00d6nizleme", "Preview"), 26, null, null, 0, 0, 0, 0, null, hep);
+        Ekle(1, Cubuk.D("\u00d6nizleme penceresi", "Show window preview"), 32, delegate { return Ayar.OnizAcik ? 1 : 0; }, delegate(double v) { Ayar.OnizAcik = v > 0; }, 0, 1, 1, 1, null, hep);
+        Ekle(2, Cubuk.D("Bekleme s\u00fcresi", "Delay"), 46, delegate { return Ayar.Bekleme; }, delegate(double v) { Ayar.Bekleme = v; }, 0.5, 5, 0.1, 2, sn, onizVar);
+        Ekle(2, Cubuk.D("\u00d6nizleme boyutu", "Preview size"), 52, delegate { return Ayar.OnizBoy; }, delegate(double v) { Ayar.OnizBoy = v; }, 40, 150, 5, 100, yuzde, onizVar);
+        Ekle(0, Cubuk.D("Bildirim \u0131\u015f\u0131\u011f\u0131", "Notification light"), 26, null, null, 0, 0, 0, 0, null, hep);
+        Ekle(1, Cubuk.D("I\u015f\u0131k", "Show light"), 32, delegate { return Ayar.IsikAcik ? 1 : 0; }, delegate(double v) { Ayar.IsikAcik = v > 0; }, 0, 1, 1, 1, null, hep);
+        Ekle(2, Cubuk.D("Renk h\u0131z\u0131", "Colour speed"), 42, delegate { return Ayar.RenkHizi; }, delegate(double v) { Ayar.RenkHizi = v; }, 0.2, 3, 0.1, 1, kat, isikVar);
+        Ekle(3, "", 18, null, null, 0, 0, 0, 0, null, isikVar);
+        Ekle(0, Cubuk.D("D\u00fc\u011fmeler", "Buttons"), 26, null, null, 0, 0, 0, 0, null, hep);
+        Ekle(2, Cubuk.D("D\u00fc\u011fme boyutu", "Button size"), 46, delegate { return Ayar.DugmeBoy; }, delegate(double v) { Ayar.DugmeBoy = v; }, 50, 140, 5, 90, yuzde, hep);
+        satirlar[satirlar.Count - 1].BirakincaUygula = true;
+        Ekle(2, Cubuk.D("Az pencerede en \u00e7ok geni\u015fleme", "Widest when few windows are open"), 52, delegate { return Ayar.Genisleme; }, delegate(double v) { Ayar.Genisleme = v; }, 1, 3, 0.1, 2, kat, hep);
+        Ekle(4, Cubuk.D("Varsay\u0131lana d\u00f6n", "Reset to defaults"), 32, null, null, 0, 0, 0, 0, null, hep);
+        Size = new Size(P(360), satirlar[satirlar.Count - 1].Yer.Bottom + P(12)); Yanas(dugme);
+        saat.Interval = 40; saat.Tick += delegate {
+            bool basili = (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0;
+            if (suruk < 0 && basili && !menuAcik && !(YardimAcik && yardim.Bounds.Contains(Cursor.Position)) && !Bounds.Contains(Cursor.Position) && !DugmeYeri.Contains(Cursor.Position)) { Close(); return; }
+            foreach (AyarSatiri s in satirlar) if (s.Tip == 3) Invalidate(s.Yer);
+        }; saat.Start();
+    }
+    Rectangle DugmeYeri;
+    public void Yanas(Rectangle dugme) { DugmeYeri = dugme; Location = new Point(dugme.Right - Width - P(8), dugme.Top - Height - P(8)); YardimYanas(); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); int v = 2; try { DwmSetWindowAttribute(Handle, 33, ref v, 4); } catch { } }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x8; return c; } }
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } base.WndProc(ref m); }
+    protected override void OnFormClosed(FormClosedEventArgs e) { saat.Dispose(); if (YardimAcik) yardim.Close(); kalin.Dispose(); baslik.Dispose(); base.OnFormClosed(e); }
+    int Bul(Point n) { for (int i = 0; i < satirlar.Count; i++) if (satirlar[i].Yer.Contains(n) && satirlar[i].Tip != 0 && satirlar[i].Tip != 3 && (satirlar[i].Tip != 6 || Soru.Contains(n)) && satirlar[i].Etkin()) return i; return -1; }
+    void Sur(int x) {
+        AyarSatiri s = satirlar[suruk]; double o = Math.Max(0, Math.Min(1, (double)(x - s.Yer.X - P(7)) / (s.Yer.Width - P(14))));
+        gecici = Math.Round(Math.Round((s.Az + o * (s.Cok - s.Az)) / s.Adim) * s.Adim, 2);
+        if (!s.BirakincaUygula && gecici != s.Al()) { s.Ver(gecici); degisti(false); } Invalidate();
+    }
+    protected override void OnMouseDown(MouseEventArgs e) {
+        int i = Bul(e.Location); if (e.Button != MouseButtons.Left || i < 0) return; AyarSatiri s = satirlar[i];
+        if (s.Tip == 2) { suruk = i; Sur(e.X); return; }
+        if (s.Tip > 4) return; // fare birakilinca acilir
+        if (s.Tip == 1) s.Ver(s.Al() > 0 ? 0 : 1); else Ayar.Varsayilan();
+        Ayar.Kaydet(); degisti(s.Tip == 4); Invalidate();
+    }
+    protected override void OnMouseMove(MouseEventArgs e) { if (suruk >= 0) { Sur(e.X); return; } int i = Bul(e.Location); if (i != ustunde) { ustunde = i; Invalidate(); } }
+    protected override void OnMouseUp(MouseEventArgs e) {
+        if (suruk < 0) {
+            int i = Bul(e.Location); if (i < 0 || e.Button != MouseButtons.Left) return;
+            if (satirlar[i].Tip == 5) DilMenusu(satirlar[i].Yer); else if (satirlar[i].Tip == 6) YardimAcKapat(); return;
+        }
+        AyarSatiri s = satirlar[suruk]; suruk = -1; bool b = s.BirakincaUygula && gecici != s.Al(); s.Ver(gecici); Ayar.Kaydet(); degisti(b); Invalidate();
+    }
+    protected override void OnMouseLeave(EventArgs e) { ustunde = -1; Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics; g.Clear(acik ? Color.FromArgb(246, 246, 248) : Color.FromArgb(43, 43, 46)); g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        Color yazi = acik ? Color.Black : Color.White, soluk = Color.FromArgb(130, 130, 135), ray = acik ? Color.FromArgb(205, 205, 210) : Color.FromArgb(85, 85, 90), mavi = Color.FromArgb(40, 150, 255);
+        TextFormatFlags sol = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding, sag = sol | TextFormatFlags.Right;
+        for (int i = 0; i < satirlar.Count; i++) {
+            AyarSatiri s = satirlar[i]; Rectangle r = s.Yer; bool et = s.Etkin(); Color y = et ? yazi : soluk;
+            if (s.Tip == 0) TextRenderer.DrawText(g, s.Ad, kalin, r, mavi, sol);
+            else if (s.Tip == 6) {
+                TextRenderer.DrawText(g, s.Ad, baslik, new Rectangle(r.X, P(10), r.Width - P(30), P(26)), yazi, sol); Rectangle c = Soru; bool a = YardimAcik || ustunde == i;
+                using (SolidBrush f = new SolidBrush(a ? mavi : ray)) g.FillEllipse(f, c);
+                TextRenderer.DrawText(g, "?", baslik, c, a || !acik ? Color.White : Color.Black, sol | TextFormatFlags.HorizontalCenter);
+            } else if (s.Tip == 5) {
+                TextRenderer.DrawText(g, s.Ad, Font, r, yazi, sol); Rectangle c = new Rectangle(r.Right - P(130), r.Y + P(3), P(130), P(26));
+                Cizim.Dugme(g, c, ustunde == i ? (acik ? Color.White : Color.FromArgb(82, 84, 90)) : (acik ? Color.FromArgb(232, 232, 237) : Color.FromArgb(60, 61, 66)), k, acik, 6);
+                TextRenderer.DrawText(g, Dil.Ad[Dil.No], Font, new Rectangle(c.X + P(10), c.Y, c.Width - P(30), c.Height), yazi, sol);
+                float x = c.Right - P(15), o = c.Y + c.Height / 2f, h = P(4); using (Pen f = new Pen(yazi, 1.5f * k)) g.DrawLines(f, new PointF[] { new PointF(x - h, o - h / 2), new PointF(x, o + h / 2), new PointF(x + h, o - h / 2) });
+            }
+            else if (s.Tip == 1) {
+                TextRenderer.DrawText(g, s.Ad, Font, r, y, sol); bool a = s.Al() > 0; RectangleF q = new RectangleF(r.Right - P(38), r.Y + (r.Height - P(20)) / 2f, P(38), P(20));
+                using (GraphicsPath p = Cizim.Yuvarlak(q, q.Height / 2)) using (SolidBrush f = new SolidBrush(a ? mavi : ray)) g.FillPath(f, p);
+                float c = P(14); using (SolidBrush f = new SolidBrush(Color.White)) g.FillEllipse(f, a ? q.Right - c - P(3) : q.X + P(3), q.Y + (q.Height - c) / 2, c, c);
+            } else if (s.Tip == 2) {
+                double v = suruk == i ? gecici : s.Al(); Rectangle ust = new Rectangle(r.X, r.Y, r.Width, P(22));
+                TextRenderer.DrawText(g, s.Ad, Font, ust, y, sol); TextRenderer.DrawText(g, s.Yaz(v), Font, ust, y, sag);
+                float yc = r.Y + P(31), x0 = r.X + P(7), en = r.Width - P(14), x = x0 + (float)(en * (v - s.Az) / (s.Cok - s.Az)), xi = x0 + (float)(en * (s.Ilk - s.Az) / (s.Cok - s.Az)), c = P(suruk == i || ustunde == i ? 16 : 14);
+                using (GraphicsPath p = Cizim.Yuvarlak(new RectangleF(x0, yc - P(2), en, P(4)), P(2))) using (SolidBrush f = new SolidBrush(ray)) g.FillPath(f, p);
+                using (SolidBrush f = new SolidBrush(soluk)) g.FillRectangle(f, xi - 1, yc + P(6), 2, P(4)); // varsayilanin yeri
+                if (x - x0 > 2) using (GraphicsPath p = Cizim.Yuvarlak(new RectangleF(x0, yc - P(2), x - x0, P(4)), P(2))) using (SolidBrush f = new SolidBrush(et ? mavi : soluk)) g.FillPath(f, p);
+                using (SolidBrush f = new SolidBrush(et ? Color.White : ray)) g.FillEllipse(f, x - c / 2, yc - c / 2, c, c);
+                using (Pen f = new Pen(et ? mavi : soluk, 2 * k)) g.DrawEllipse(f, x - c / 2, yc - c / 2, c, c);
+            } else if (s.Tip == 3) { if (et) Cubuk.RenkCizgisi(g, new RectangleF(r.X + P(7), r.Y + P(2), r.Width - P(14), P(3))); }
+            else {
+                Cizim.Dugme(g, r, ustunde == i ? (acik ? Color.White : Color.FromArgb(82, 84, 90)) : (acik ? Color.FromArgb(232, 232, 237) : Color.FromArgb(60, 61, 66)), k, acik, 6);
+                TextRenderer.DrawText(g, s.Ad, Font, r, yazi, sol | TextFormatFlags.HorizontalCenter);
+            }
         }
     }
 }
@@ -114,9 +515,7 @@ class Cubuk : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
 
-    // Arayuz dili: Windows Turkce ise ya da "Kutu" klasoru varsa Turkce, degilse Ingilizce
-    static readonly bool turkce = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "tr" || System.IO.Directory.Exists(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Kutu"));
-    public static string D(string tr, string en) { return turkce ? tr : en; }
+    public static string D(string tr, string en) { return Dil.Cevir(tr, en); }
 
     const uint APPMSG = 0x8001;
     readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
@@ -124,8 +523,13 @@ class Cubuk : Form {
     readonly Dictionary<IntPtr, Pencere> bilinen = new Dictionary<IntPtr, Pencere>();
     readonly System.Windows.Forms.Timer saat = new System.Windows.Forms.Timer();
     readonly ToolTip ipucu = new ToolTip();
-    readonly Font[] yazilar = { new Font("Segoe UI", 8.5f), new Font("Segoe UI", 8f), new Font("Segoe UI", 7.5f), new Font("Segoe UI", 7f), new Font("Segoe UI", 6.5f), new Font("Segoe UI", 6f) };
-    IntPtr aktif, uzerinde;
+    Font[] yazilar, buyukYazilar; float dpi = 1f;
+    static Font[] YaziYap(params float[] b) { Font[] f = new Font[b.Length]; for (int i = 0; i < b.Length; i++) f[i] = new Font("Segoe UI", b[i] * (float)Ayar.DugmeBoy / 100); return f; }
+    void BoyKur() { // dugme boyu ayari: butun olculer ve yazilar birlikte buyur
+        olcek = dpi * (float)Ayar.DugmeBoy / 100; olculen.Clear();
+        yazilar = YaziYap(8.5f, 8f, 7.5f, 7f, 6.5f, 6f); buyukYazilar = YaziYap(10f, 9.25f);
+    }
+    IntPtr aktif, uzerinde, gorunen; // gorunen: hicbiri secili degilken ekranda en ustte duran
     bool kayitli, acik, kutuUstunde;
     int sayac, satir = 1;
     float olcek = 1f;
@@ -135,9 +539,17 @@ class Cubuk : Form {
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;
         StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
         Text = "Ikinci gorev cubugu"; DoubleBuffered = true;
-        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) olcek = g.DpiX / 96f;
+        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) dpi = g.DpiX / 96f;
+        Ayar.Yukle(); BoyKur();
         Font = new Font("Segoe UI", 9f);
         ipucu.InitialDelay = 400; ipucu.ShowAlways = true;
+        bekle.Tick += delegate { // bir dugmede ayardaki sure (ilk deger 2 sn) kadar beklemek kilidi acar
+            bekle.Stop(); Pencere p = liste.Find(delegate(Pencere q) { return q.H == uzerinde; });
+            if (p == null || !Bounds.Contains(Cursor.Position)) return;
+            kilitAcik = true; TiklandiMi(); tiklama.Start(); Goster(p);
+        };
+        tiklama.Interval = 30; tiklama.Tick += delegate { if (TiklandiMi()) Kilitle(); }; // herhangi bir yere tiklaninca 2 saniye bastan
+        kapat.Interval = 150; kapat.Tick += delegate { OnizKapat(); };
         saat.Interval = 400; saat.Tick += delegate { Yenile(); };
     }
     protected override bool ShowWithoutActivation { get { return true; } }
@@ -149,7 +561,8 @@ class Cubuk : Form {
     protected override void OnShown(EventArgs e) { base.OnShown(e); Kaydol(); RegisterShellHookWindow(Handle); Yenile(); saat.Start();
         Thread t = new Thread(RozetOku); t.IsBackground = true; t.SetApartmentState(ApartmentState.MTA); t.Start();
         led.Interval = 60; led.Tick += delegate { // akici gecis; yalniz yanan dugmeler yeniden cizilir
-            bool v = yanan.Count > 0; if (v) { foreach (Pencere p in liste) if (yanan.Contains(p.H)) Invalidate(p.Yer); } else if (ledVardi) Invalidate();
+            double an = saatIsigi.Elapsed.TotalSeconds; isikFazi += (an - sonAn) * Ayar.RenkHizi / 3; sonAn = an; // hiz 1: 3 saniyede bir tur
+            bool v = yanan.Count > 0 && Ayar.IsikAcik; if (v) { foreach (Pencere p in liste) if (yanan.Contains(p.H)) Invalidate(p.Yer); } else if (ledVardi) Invalidate();
             ledVardi = v;
         }; led.Start(); }
     protected override void OnFormClosed(FormClosedEventArgs e) { saat.Stop(); Cik(); base.OnFormClosed(e); }
@@ -252,15 +665,19 @@ class Cubuk : Form {
         return Color.FromArgb(saydam, (int)(c.R + (d.R - c.R) * k), (int)(c.G + (d.G - c.G) * k), (int)(c.B + (d.B - c.B) * k));
     }
     // Alt cizgi: yuvarlak uclu; acik pencerede mavi, bildirimde akan renk
-    void AltCizgi(Graphics g, Rectangle r, bool bildirim) {
+    void AltCizgi(Graphics g, Rectangle r, bool bildirim, bool soluk = false) {
         int ic = Px(7), k = Px(3); RectangleF c = new RectangleF(r.X + ic, r.Bottom - k - 0.5f, r.Width - 2 * ic, k);
         using (GraphicsPath y = Cizim.Yuvarlak(c, k / 2f)) {
-            if (!bildirim) { using (SolidBrush f = new SolidBrush(Color.FromArgb(40, 150, 255))) g.FillPath(f, y); return; }
-            double faz = saatIsigi.Elapsed.TotalSeconds / 3; const int n = 16; // 3 saniyede bir tur
-            ColorBlend b = new ColorBlend(n + 1);
-            for (int i = 0; i <= n; i++) { b.Positions[i] = (float)i / n; b.Colors[i] = TronRenk((double)i / n * 0.7 - faz, 255); }
-            using (LinearGradientBrush f = new LinearGradientBrush(new RectangleF(c.X - 1, c.Y, c.Width + 2, c.Height), Color.Black, Color.Black, 0f)) { f.InterpolationColors = b; g.FillPath(f, y); }
+            if (!bildirim) { using (SolidBrush f = new SolidBrush(soluk ? (acik ? Color.FromArgb(140, 200, 250) : Color.FromArgb(160, 212, 255)) : Color.FromArgb(40, 150, 255))) g.FillPath(f, y); return; }
         }
+        RenkCizgisi(g, c);
+    }
+    static double isikFazi; double sonAn;
+    public static void RenkCizgisi(Graphics g, RectangleF c) {
+        const int n = 16; ColorBlend b = new ColorBlend(n + 1);
+        for (int i = 0; i <= n; i++) { b.Positions[i] = (float)i / n; b.Colors[i] = TronRenk((double)i / n * 0.7 - isikFazi, 255); }
+        using (GraphicsPath y = Cizim.Yuvarlak(c, c.Height / 2))
+        using (LinearGradientBrush f = new LinearGradientBrush(new RectangleF(c.X - 1, c.Y, c.Width + 2, c.Height), Color.Black, Color.Black, 0f)) { f.InterpolationColors = b; g.FillPath(f, y); }
     }
     readonly Stopwatch saatIsigi = Stopwatch.StartNew();
     readonly Dictionary<IntPtr, DateTime> sonOnde = new Dictionary<IntPtr, DateTime>();
@@ -295,6 +712,7 @@ class Cubuk : Form {
     }
 
     void Yenile() {
+        if ((uzerinde != IntPtr.Zero || kutuUstunde || ayarUstunde) && !Bounds.Contains(Cursor.Position)) Ayrildi();
         IntPtr on = GetForegroundWindow();
         List<Pencere> yeni = new List<Pencere>();
         HashSet<IntPtr> var = new HashSet<IntPtr>();
@@ -309,6 +727,9 @@ class Cubuk : Form {
             p.Ad = ad; yeni.Add(p); var.Add(h);
             return true;
         }, IntPtr.Zero);
+        IntPtr enUst = IntPtr.Zero; bool secili = false; // liste bu anda ustten alta sirali
+        foreach (Pencere p in yeni) if (!IsIconic(p.H)) { if (enUst == IntPtr.Zero) enUst = p.H; if (p.H == on) secili = true; }
+        gorunen = secili ? IntPtr.Zero : enUst;
         List<IntPtr> sil = new List<IntPtr>();
         foreach (IntPtr h in bilinen.Keys) if (!var.Contains(h)) sil.Add(h);
         foreach (IntPtr h in sil) { if (bilinen[h].Simge != null) bilinen[h].Simge.Dispose(); bilinen.Remove(h); }
@@ -319,11 +740,12 @@ class Cubuk : Form {
 
         if (on != Handle) aktif = on;
         BildirimBak(yeni);
-        StringBuilder im = new StringBuilder(); im.Append(aktif);
+        StringBuilder im = new StringBuilder(); im.Append(aktif).Append(gorunen);
         foreach (Pencere p in yeni) im.Append('|').Append(p.H).Append(p.Ad).Append(p.Simge != null).Append(IsIconic(p.H));
         if (im.ToString() == imza) return;
         imza = im.ToString();
         liste.Clear(); liste.AddRange(yeni);
+        if (oniz != null && !bilinen.ContainsKey(oniz.Kaynak)) OnizKapat();
         int gerek = Hesapla();
         if (gerek != satir) { satir = gerek; Yerles(); } else Invalidate();
     }
@@ -360,13 +782,13 @@ class Cubuk : Form {
         p.Yazi = yazilar[yazilar.Length - 1]; p.En = enCok;
     }
 
-    readonly Font[] buyukYazilar = { new Font("Segoe UI", 10f), new Font("Segoe UI", 9.25f) };
     // Az pencere: 2 kat genislik. Cubugun %80'i dolunca genislik kademeli duser, doluluk %80'den %100'e cikar; %100'de normal boy.
     void Genislet(bool rahat, Graphics g, StringFormat sf, int yuk, int bos) {
         if (liste.Count == 0) return;
         double normal = 0; foreach (Pencere p in liste) normal += p.Yer.Width;
-        double alan = Width - Px(38) - bos - liste.Count * bos, oran = normal / alan;
-        double kat = !rahat ? Math.Max(1, 1 / oran) : oran <= 0.4 ? 2 : oran >= 1 ? 1 : (0.8 + 0.2 * (oran - 0.4) / 0.6) / oran;
+        double alan = Width - Px(42) - bos - liste.Count * bos, oran = normal / alan;
+        double enk = Ayar.Genisleme, esik = 0.8 / enk; // enk: az pencerede en cok kac kat
+        double kat = !rahat ? Math.Max(1, 1 / oran) : oran >= 1 ? 1 : oran <= esik ? enk : (0.8 + 0.2 * (oran - esik) / (1 - esik)) / oran;
         int x = bos;
         foreach (Pencere p in liste) {
             int w = Math.Max(p.Yer.Width, (int)(p.Yer.Width * kat));
@@ -390,7 +812,7 @@ class Cubuk : Form {
                 foreach (Pencere p in liste) {
                     Olc(g, sf, p, Px(en), h - 2 * bos);
                     int w = SolBosluk + p.En + Px(3);
-                    if (x + w > Width - Px(38) && x > bos) { x = bos; son++; }
+                    if (x + w > Width - Px(42) && x > bos) { x = bos; son++; }
                     p.Yer = new Rectangle(x, (son - 1) * h + bos, w, h - 2 * bos);
                     x += w + bos;
                 }
@@ -401,7 +823,7 @@ class Cubuk : Form {
         for (int i = 0; i < liste.Count; ) { // her sirayi ekranin ortasina al, sagdaki kutuya binmesin
             int j = i; while (j + 1 < liste.Count && liste[j + 1].Yer.Y == liste[i].Yer.Y) j++;
             int uzun = liste[j].Yer.Right - liste[i].Yer.X;
-            int kay = Math.Max(bos, Math.Min((Width - uzun) / 2, Width - Px(38) - uzun)) - liste[i].Yer.X;
+            int kay = Math.Max(bos, Math.Min((Width - uzun) / 2, Width - Px(42) - uzun)) - liste[i].Yer.X;
             for (; i <= j; i++) liste[i].Yer.Offset(kay, 0);
         }
         return Math.Min(son, 8);
@@ -417,20 +839,23 @@ class Cubuk : Form {
         Rectangle ky = KutuYeri; // hizli erisim kutusu
         g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         Cizim.Dugme(g, ky, kutuUstunde ? Color.FromArgb(250, 168, 60) : Color.FromArgb(232, 138, 26), olcek, acik, 16);
-        using (Font sf2 = new Font("Segoe UI Symbol", 13f)) TextRenderer.DrawText(g, "\u26A1", sf2, ky, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        using (Font sf2 = new Font("Segoe UI Symbol", 13f * (float)Ayar.DugmeBoy / 100)) TextRenderer.DrawText(g, "\u26A1", sf2, ky, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        Rectangle ay = AyarYeri; float ince = Px(ayarUstunde ? 3 : 2), uzunluk = Px(ayarUstunde ? 26 : 20);
+        using (GraphicsPath yol = Cizim.Yuvarlak(new RectangleF(ay.X + (ay.Width - ince) / 2f, ay.Y + (ay.Height - uzunluk) / 2f, ince, uzunluk), ince / 2))
+        using (SolidBrush f = new SolidBrush(ayarUstunde ? Color.FromArgb(40, 150, 255) : Color.FromArgb(135, 135, 140))) g.FillPath(f, yol);
         foreach (Pencere p in liste) {
-            bool a = p.H == aktif, u = p.H == uzerinde;
+            bool a = p.H == aktif && !IsIconic(p.H), gr = p.H == gorunen, u = p.H == uzerinde;
             Color z = acik ? (a ? Color.FromArgb(252, 252, 255) : u ? Color.FromArgb(246, 246, 250) : Color.FromArgb(232, 232, 237))
                            : (a ? Color.FromArgb(82, 84, 90) : u ? Color.FromArgb(70, 71, 76) : Color.FromArgb(52, 53, 57));
             Cizim.Dugme(g, p.Yer, z, olcek, acik, acik ? 5 : 9);
-            if (a) AltCizgi(g, p.Yer, false);
+            if (a || gr) AltCizgi(g, p.Yer, false, gr);
             int s = Px(14), x = p.Yer.X + Px(5);
             if (p.Simge != null) try { using (Bitmap b = p.Simge.ToBitmap()) g.DrawImage(b, new Rectangle(x, p.Yer.Y + (p.Yer.Height - s) / 2, s, s)); } catch { }
             using (SolidBrush f = new SolidBrush(IsIconic(p.H) ? soluk : yazi)) using (StringFormat sf = Bicim()) {
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
                 g.DrawString(Kisa(p.Ad), p.Yazi ?? yazilar[0], f, new RectangleF(p.Yer.X + SolBosluk, p.Yer.Y, p.En, p.Yer.Height), sf);
             }
-            if (yanan.Contains(p.H)) AltCizgi(g, p.Yer, true);
+            if (Ayar.IsikAcik && yanan.Contains(p.H)) AltCizgi(g, p.Yer, true);
         }
     }
 
@@ -442,26 +867,52 @@ class Cubuk : Form {
     }
 
     // Hizli erisim kutusu: "Kutu" klasorundeki kisayollar. Aciklamasi "gizli" olan penceresiz calisir.
-    Rectangle KutuYeri { get { return new Rectangle(Width - Px(35), Height - Px(35), Px(32), Px(32)); } }
+    Rectangle KutuYeri { get { return new Rectangle(Width - Px(39), Height - Px(35), Px(32), Px(32)); } }
+    Rectangle AyarYeri { get { return new Rectangle(Width - Px(7), Height - Px(38), Px(7), Px(38)); } } // kutunun sagindaki ince cizgi
+    bool ayarUstunde; AyarPenceresi ayar;
+    void AyarAcKapat() {
+        if (ayar != null && !ayar.IsDisposed) { ayar.Close(); ayar = null; return; }
+        ayar = new AyarPenceresi(RectangleToScreen(AyarYeri), dpi, AcikTema(), delegate(bool boyut) {
+            Kilitle(); if (boyut) BoyKur(); satir = boyut ? 1 : satir; int s = Hesapla();
+            if (boyut || s != satir) { satir = s; Yerles(); if (ayar != null && !ayar.IsDisposed) ayar.Yanas(RectangleToScreen(AyarYeri)); } else Invalidate();
+        }, delegate { BeginInvoke((MethodInvoker)delegate { bool y = ayar != null && !ayar.IsDisposed && ayar.YardimAcik; if (ayar != null && !ayar.IsDisposed) AyarAcKapat(); AyarAcKapat(); if (y) ayar.YardimAcKapat(); }); }); // yeni dille yeniden ac
+        ayar.Show();
+    }
     static string KutuKlasoru { get { string b = AppDomain.CurrentDomain.BaseDirectory, k = System.IO.Path.Combine(b, "Kutu"); if (!System.IO.Directory.Exists(k)) k = System.IO.Path.Combine(b, "Shortcuts"); System.IO.Directory.CreateDirectory(k); return k; } }
     readonly ToolTip haber = new ToolTip();
     KutuPenceresi kutu;
     void KutuAcKapat() {
         if (kutu != null && !kutu.IsDisposed) { kutu.Close(); kutu = null; return; }
-        kutu = new KutuPenceresi(KutuKlasoru, RectangleToScreen(KutuYeri), olcek, AcikTema(), Calistir);
+        kutu = new KutuPenceresi(KutuKlasoru, RectangleToScreen(KutuYeri), dpi, AcikTema(), Calistir, KisayolEkle);
         kutu.Show();
+    }
+    string DosyaSec() {
+        using (OpenFileDialog o = new OpenFileDialog()) {
+            o.Title = D("Kutuya eklenecek program\u0131 veya dosyay\u0131 se\u00e7", "Choose a program or file to add"); o.DereferenceLinks = false;
+            o.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); o.Filter = D("T\u00fcm dosyalar", "All files") + "|*.*";
+            return o.ShowDialog(this) == DialogResult.OK ? o.FileName : null;
+        }
+    }
+    void KisayolEkle() {
+        string s = DosyaSec();
+        if (s != null) try {
+            string ad = System.IO.Path.GetFileNameWithoutExtension(s);
+            if (s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { string t = FileVersionInfo.GetVersionInfo(s).FileDescription; if (!string.IsNullOrEmpty(t) && t.Trim().Length > 0) ad = t.Trim(); }
+            foreach (char x in System.IO.Path.GetInvalidFileNameChars()) ad = ad.Replace(x, ' ');
+            bool kisa = s.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || s.EndsWith(".url", StringComparison.OrdinalIgnoreCase); string uz = kisa ? System.IO.Path.GetExtension(s) : ".lnk";
+            string y = System.IO.Path.Combine(KutuKlasoru, ad + uz); for (int i = 2; System.IO.File.Exists(y); i++) y = System.IO.Path.Combine(KutuKlasoru, ad + " (" + i + ")" + uz);
+            if (kisa) System.IO.File.Copy(s, y); else Kisayol.Yaz(y, s);
+        } catch (Exception h) { Haber(D("Eklenemedi: ", "Could not add: ") + h.Message); return; }
+        if (kutu == null || kutu.IsDisposed) KutuAcKapat(); // eklenen gorunsun
     }
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     void Haber(string s) { haber.ShowAlways = true; haber.Show(s, this, Width - Px(260), -Px(30), 2000); }
-    static object Al(object o, string ad) { return o.GetType().InvokeMember(ad, System.Reflection.BindingFlags.GetProperty, null, o, null); }
     void Calistir(string yol) {
         string ad = System.IO.Path.GetFileNameWithoutExtension(yol);
         try {
             string hedef = null, arg = "", klasor = "";
             if (yol.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) {
-                object sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-                object l = sh.GetType().InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, sh, new object[] { yol });
-                if (((string)Al(l, "Description") == "gizli" || (string)Al(l, "Description") == "hidden")) { hedef = (string)Al(l, "TargetPath"); arg = (string)Al(l, "Arguments"); klasor = (string)Al(l, "WorkingDirectory"); }
+                string[] l = Kisayol.Oku(yol); if (l[3] == "gizli" || l[3] == "hidden") { hedef = l[0]; arg = l[1]; klasor = l[2]; }
             }
             if (hedef == null) { Process.Start(yol); return; }
             uint once = GetClipboardSequenceNumber();
@@ -481,12 +932,32 @@ class Cubuk : Form {
         bool ku = KutuYeri.Contains(e.Location);
         if (ku != kutuUstunde) { kutuUstunde = ku; Invalidate(); }
         Pencere p = Bul(e.Location); IntPtr h = p == null ? IntPtr.Zero : p.H;
-        if (h != uzerinde) { uzerinde = h; ipucu.SetToolTip(this, p == null ? "" : p.Ad); Invalidate(); }
+        if (h != uzerinde) { uzerinde = h; bekle.Stop(); kapat.Stop();
+            ipucu.SetToolTip(this, p == null || (kilitAcik && Ayar.OnizAcik) ? "" : p.Ad);
+            if (p == null) { if (oniz != null) kapat.Start(); } else if (!Ayar.OnizAcik) OnizKapat(); else if (kilitAcik) Goster(p); else { OnizKapat(); bekle.Interval = (int)(Ayar.Bekleme * 1000); bekle.Start(); } Invalidate(); }
+        bool au = AyarYeri.Contains(e.Location); // en son: ad yazisini o belirler
+        if (au != ayarUstunde) { ayarUstunde = au; ipucu.SetToolTip(this, au ? D("Ayar", "Settings") : p == null ? "" : p.Ad); Invalidate(); }
     }
-    protected override void OnMouseLeave(EventArgs e) { uzerinde = IntPtr.Zero; kutuUstunde = false; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { if (!Bounds.Contains(Cursor.Position)) Ayrildi(); } // ad yazisi imlecin altina girince de tetiklenir, o sayilmaz
+    void Ayrildi() { OnizKapat(); uzerinde = IntPtr.Zero; kutuUstunde = ayarUstunde = false; Invalidate(); }
+    readonly System.Windows.Forms.Timer bekle = new System.Windows.Forms.Timer();
+    Onizleme oniz;
+    // Kilit acikken uzerine gelinen her dugmenin onizlemesi beklemeden acilir; tiklama kilidi kapatir
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    readonly System.Windows.Forms.Timer tiklama = new System.Windows.Forms.Timer(), kapat = new System.Windows.Forms.Timer();
+    bool kilitAcik;
+    static bool TiklandiMi() { bool a = GetAsyncKeyState(1) != 0, b = GetAsyncKeyState(2) != 0, c = GetAsyncKeyState(4) != 0; return a || b || c; }
+    void Kilitle() { kilitAcik = false; tiklama.Stop(); OnizKapat(); }
+    void Goster(Pencere p) {
+        if (oniz != null && oniz.Kaynak == p.H) return;
+        Onizleme eski = oniz; ipucu.SetToolTip(this, ""); oniz = new Onizleme(p, RectangleToScreen(p.Yer), dpi, AcikTema()); oniz.Show();
+        if (eski != null) eski.Close(); // once yenisi acilir, goz kirpmaz
+    }
+    void OnizKapat() { bekle.Stop(); kapat.Stop(); if (oniz != null) { oniz.Close(); oniz = null; } }
     static void Git(IntPtr h) { if (IsIconic(h)) ShowWindowAsync(h, 9); SetForegroundWindow(h); }
     protected override void OnMouseUp(MouseEventArgs e) {
-        Pencere p = Bul(e.Location);
+        Kilitle(); Pencere p = Bul(e.Location);
+        if (e.Button == MouseButtons.Left && AyarYeri.Contains(e.Location)) { AyarAcKapat(); return; }
         if (e.Button == MouseButtons.Left && KutuYeri.Contains(e.Location)) { KutuAcKapat(); return; }
         if (e.Button == MouseButtons.Left && p != null) {
             if (p.H == GetForegroundWindow() && !IsIconic(p.H)) ShowWindowAsync(p.H, 6); else Git(p.H);
@@ -498,8 +969,9 @@ class Cubuk : Form {
                 m.Items.Add(new ToolStripSeparator());
             }
             m.Items.Add(D("Kutu klas\u00f6r\u00fcn\u00fc a\u00e7", "Open shortcuts folder"), null, delegate { Process.Start(KutuKlasoru); });
+            m.Items.Add(D("Ayarlar", "Settings"), null, delegate { AyarAcKapat(); });
             m.Items.Add(D("\u0130kinci \u00e7ubu\u011fu kapat", "Exit second row"), null, delegate { Close(); });
-            m.Show(this, e.Location, ToolStripDropDownDirection.AboveRight);
+            Menu2.Goster(m, this, e.Location);
         }
     }
 

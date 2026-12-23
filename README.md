@@ -4,15 +4,16 @@
 
 [Türkçe açıklama aşağıda](#türkçe)
 
-![Buttons resize as windows open, and a colour line marks a notification](docs/demo.gif)
+![Buttons resize as windows open, and a colour line marks a notification](docs/demo.png)
 
-![Close-up of the notification line](docs/closeup.gif)
+![Close-up of the notification line](docs/closeup.png)
 
 Windows 10 let you drag the taskbar to two rows. Windows 11 doesn't, and once the bar fills up it hides your windows behind one icon. Second Row adds its own row directly above the taskbar. It doesn't patch or inject anything into Windows, and it doesn't need administrator rights.
 
 ## What it does
 
 - **One button per window, with its name.** Long names wrap to up to three lines, and the text shrinks to fit.
+- **Modern look.** Rounded, softly lit buttons that match Windows 11.
 - **Buttons size themselves.** They are wide when few windows are open and narrow as the row fills. When one row isn't enough, another appears.
 - **Windows of the same program stay together.** Classic and new Outlook count as one program.
 - **Notifications you can see.** A flowing colour line appears under a window that wants attention and goes away when you open it.
@@ -77,6 +78,7 @@ Built with [Claude Code](https://claude.com/claude-code). MIT licensed.
 Windows 10'da görev çubuğu iki sıra yapılabiliyordu, Windows 11'de yapılamıyor. Second Row, görev çubuğunun hemen üstüne kendi sırasını ekler. Windows'un dosyalarına dokunmaz, yönetici izni istemez.
 
 - **Her pencereye adıyla ayrı düğme.** Uzun adlar üç satıra kadar yayılır, yazı sığacak kadar küçülür.
+- **Modern görünüm.** Yuvarlak köşeli, hafif gölgeli düğmeler.
 - **Kendiliğinden ayarlanan genişlik.** Az pencerede düğmeler geniş, çok pencerede dardır. Sığmazsa yeni sıra açılır.
 - **Aynı programın pencereleri yan yana durur.**
 - **Bildirim çizgisi.** Dikkat isteyen pencerenin altında renkli bir çizgi akar, pencereyi açınca söner.

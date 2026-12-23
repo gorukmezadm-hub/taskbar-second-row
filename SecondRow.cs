@@ -20,13 +20,40 @@ class Pencere {
     public Rectangle Yer; public Font Yazi; public int En;
 }
 
+static class Cizim {
+    public static GraphicsPath Yuvarlak(RectangleF r, float yc) {
+        float c = Math.Max(0.1f, Math.Min(2 * yc, Math.Min(r.Width, r.Height))); GraphicsPath p = new GraphicsPath();
+        p.AddArc(r.X, r.Y, c, c, 180, 90); p.AddArc(r.Right - c, r.Y, c, c, 270, 90);
+        p.AddArc(r.Right - c, r.Bottom - c, c, c, 0, 90); p.AddArc(r.X, r.Bottom - c, c, c, 90, 90); p.CloseFigure(); return p;
+    }
+    static Color Ton(Color c, int d) { return Color.FromArgb(Math.Max(0, Math.Min(255, c.R + d)), Math.Max(0, Math.Min(255, c.G + d)), Math.Max(0, Math.Min(255, c.B + d))); }
+    // Kabarik dugme: yumusak golge, yukaridan isik, ince parlak kenar
+    public static void Dugme(Graphics g, Rectangle r, Color renk, float olcek, bool acikTema, int guc) {
+        float yc = 7 * olcek; SmoothingMode eski = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
+        RectangleF q = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 2);
+        for (int i = 3; i >= 1; i--) {
+            RectangleF s = RectangleF.Inflate(q, i * 0.6f * olcek, i * 0.5f * olcek); s.Offset(0, 1.3f * olcek);
+            using (GraphicsPath p = Yuvarlak(s, yc + i * 0.5f)) using (SolidBrush f = new SolidBrush(Color.FromArgb(acikTema ? 16 : 48, 0, 0, 0))) g.FillPath(f, p);
+        }
+        using (GraphicsPath p = Yuvarlak(q, yc)) {
+            using (LinearGradientBrush f = new LinearGradientBrush(new RectangleF(q.X, q.Y - 1, q.Width, q.Height + 2), Ton(renk, guc), Ton(renk, -guc), 90f)) g.FillPath(f, p);
+            using (LinearGradientBrush f = new LinearGradientBrush(new RectangleF(q.X, q.Y - 1, q.Width, q.Height + 2), Color.FromArgb(acikTema ? 255 : 70, 255, 255, 255), acikTema ? Color.FromArgb(45, 0, 0, 0) : Color.FromArgb(14, 255, 255, 255), 90f))
+            using (Pen k = new Pen(f, 1f)) g.DrawPath(k, p);
+        }
+        g.SmoothingMode = eski;
+    }
+}
+
 class KutuPenceresi : Form {
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
+    readonly float olcek;
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); int v = 2; try { DwmSetWindowAttribute(Handle, 33, ref v, 4); } catch { } } // Windows 11 yuvarlak kose + golge
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
     readonly List<string> dosya = new List<string>(); readonly List<Icon> simge = new List<Icon>();
     readonly System.Windows.Forms.Timer saat = new System.Windows.Forms.Timer();
     readonly Action<string> calistir; readonly bool acik; readonly int satirBoyu, kenar, sb; int ustunde = -1;
     public KutuPenceresi(string klasor, Rectangle dugme, float olcek, bool acikTema, Action<string> c) {
-        calistir = c; acik = acikTema; satirBoyu = (int)(38 * olcek); kenar = (int)(6 * olcek); sb = (int)(24 * olcek);
+        this.olcek = olcek; calistir = c; acik = acikTema; satirBoyu = (int)(38 * olcek); kenar = (int)(6 * olcek); sb = (int)(24 * olcek);
         foreach (string y in System.IO.Directory.GetFiles(klasor)) if (!y.EndsWith("desktop.ini", StringComparison.OrdinalIgnoreCase)) dosya.Add(y);
         dosya.Sort(StringComparer.CurrentCultureIgnoreCase);
         foreach (string y in dosya) { Icon i = null; try { i = Icon.ExtractAssociatedIcon(y); } catch { } simge.Add(i); }
@@ -53,12 +80,11 @@ class KutuPenceresi : Form {
     }
     protected override void OnPaint(PaintEventArgs e) {
         Graphics g = e.Graphics; g.Clear(acik ? Color.FromArgb(246, 246, 248) : Color.FromArgb(43, 43, 43));
-        using (Pen k = new Pen(Color.FromArgb(235, 140, 20), 2)) g.DrawRectangle(k, 1, 1, Width - 2, Height - 2);
         Color yazi = acik ? Color.Black : Color.White; TextFormatFlags b = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
         if (dosya.Count == 0) TextRenderer.DrawText(g, Cubuk.D("Kutu bo\u015f", "No shortcuts yet"), Font, ClientRectangle, yazi, b | TextFormatFlags.HorizontalCenter);
         for (int i = 0; i < dosya.Count; i++) {
             Rectangle r = new Rectangle(kenar, kenar + i * satirBoyu, Width - 2 * kenar, satirBoyu);
-            if (i == ustunde) using (SolidBrush f = new SolidBrush(acik ? Color.FromArgb(225, 225, 230) : Color.FromArgb(72, 72, 72))) g.FillRectangle(f, r);
+            if (i == ustunde) Cizim.Dugme(g, Rectangle.Inflate(r, -1, -2), acik ? Color.FromArgb(236, 236, 240) : Color.FromArgb(72, 72, 76), olcek, acik, 6);
             if (simge[i] != null) g.DrawIcon(simge[i], new Rectangle(r.X + kenar, r.Y + (r.Height - sb) / 2, sb, sb));
             TextRenderer.DrawText(g, System.IO.Path.GetFileNameWithoutExtension(dosya[i]), Font, new Rectangle(r.X + 2 * kenar + sb, r.Y, r.Width - 3 * kenar - sb, r.Height), yazi, b);
         }
@@ -171,7 +197,7 @@ class Cubuk : Form {
     readonly Dictionary<string, string> goruldu = new Dictionary<string, string>();
     volatile Dictionary<string, string> rozetler = new Dictionary<string, string>();
     bool ledVardi; string sonAcilan = "";
-    readonly HashSet<string> dikkat = new HashSet<string>();
+    readonly Dictionary<string, DateTime> dikkat = new Dictionary<string, DateTime>(); // Windows isaretinin son goruldugu an
 
     void RozetOku() { // arka planda, 2 saniyede bir; yalniz dugme adi ve rozet yazisi okunur, kaydedilmez
         while (true) {
@@ -196,7 +222,7 @@ class Cubuk : Form {
         HashSet<IntPtr> y = new HashSet<IntPtr>(); HashSet<string> bakilan = new HashSet<string>();
         string aktifProg = ""; foreach (Pencere p in l) if (p.H == aktif) aktifProg = p.Prog;
         if (aktifProg == "") aktifProg = sonAcilan; sonAcilan = "";
-        Dictionary<string, string> rz = rozetler;
+        Dictionary<string, string> rz = rozetler; DateTime sonDikkat; // isaret yanip sonerken kisa sure kaybolur, 5 sn beklenir
         titreyen.Remove(aktif); sonOnde[aktif] = DateTime.Now; if (sonOnde.Count > 500) sonOnde.Clear();
         foreach (Pencere p in l) {
             Match m = Regex.Match(p.Ad, @"^\((\d{1,4})\+?\)"); int n = m.Success ? int.Parse(m.Groups[1].Value) : 0;
@@ -206,8 +232,8 @@ class Cubuk : Form {
             if (!bakilan.Add(p.Prog)) continue; // rozet programin ilk penceresinde yanar
             string yazi = null; foreach (KeyValuePair<string, string> r in rz) if (Ayni(r.Key, p.Prog)) { yazi = r.Value; break; }
             if (yazi != null && p.Prog == "ms-teams" && (yazi.StartsWith("No ") || !Regex.IsMatch(yazi, @"\d"))) yazi = null; // yalniz musaitlik isareti
-            if (yazi == "Attention requested") { dikkat.Add(p.Prog); yazi = null; } // titreyen pencere zaten biliniyor
-            else if (dikkat.Remove(p.Prog)) foreach (Pencere q in l) if (q.Prog == p.Prog) { titreyen.Remove(q.H); y.Remove(q.H); } // Windows isareti kaldirdi
+            if (yazi == "Attention requested") { dikkat[p.Prog] = DateTime.Now; yazi = null; } // titreyen pencere zaten biliniyor
+            else if (dikkat.TryGetValue(p.Prog, out sonDikkat) && (DateTime.Now - sonDikkat).TotalSeconds > 5 && dikkat.Remove(p.Prog)) foreach (Pencere q in l) if (q.Prog == p.Prog) { titreyen.Remove(q.H); y.Remove(q.H); } // Windows isareti kaldirdi
             if (yazi == null) { goruldu.Remove(p.Prog); continue; }
             IntPtr hedef = p.H; // yazi bir pencerenin adiysa o pencere yanar
             foreach (Pencere q in l) if (q.Prog == p.Prog && q.Ad == yazi) { hedef = q.H; yazi = "rozet" + q.H; break; }
@@ -225,12 +251,15 @@ class Cubuk : Form {
         Color c = tron[a], d = tron[(a + 1) % tron.Length];
         return Color.FromArgb(saydam, (int)(c.R + (d.R - c.R) * k), (int)(c.G + (d.G - c.G) * k), (int)(c.B + (d.B - c.B) * k));
     }
-    void LedCiz(Graphics g, Rectangle r) { // yalniz alt kenar
-        double faz = saatIsigi.Elapsed.TotalSeconds / 3; // 3 saniyede bir tur
-        int kalin = Px(3), parca = 3;
-        for (int x = 0; x < r.Width; x += parca) {
-            int w = Math.Min(parca, r.Width - x); double h = (double)x / r.Width * 0.7 - faz;
-            using (SolidBrush f = new SolidBrush(TronRenk(h, 255))) g.FillRectangle(f, r.X + x, r.Bottom - kalin, w, kalin);
+    // Alt cizgi: yuvarlak uclu; acik pencerede mavi, bildirimde akan renk
+    void AltCizgi(Graphics g, Rectangle r, bool bildirim) {
+        int ic = Px(7), k = Px(3); RectangleF c = new RectangleF(r.X + ic, r.Bottom - k - 0.5f, r.Width - 2 * ic, k);
+        using (GraphicsPath y = Cizim.Yuvarlak(c, k / 2f)) {
+            if (!bildirim) { using (SolidBrush f = new SolidBrush(Color.FromArgb(40, 150, 255))) g.FillPath(f, y); return; }
+            double faz = saatIsigi.Elapsed.TotalSeconds / 3; const int n = 16; // 3 saniyede bir tur
+            ColorBlend b = new ColorBlend(n + 1);
+            for (int i = 0; i <= n; i++) { b.Positions[i] = (float)i / n; b.Colors[i] = TronRenk((double)i / n * 0.7 - faz, 255); }
+            using (LinearGradientBrush f = new LinearGradientBrush(new RectangleF(c.X - 1, c.Y, c.Width + 2, c.Height), Color.Black, Color.Black, 0f)) { f.InterpolationColors = b; g.FillPath(f, y); }
         }
     }
     readonly Stopwatch saatIsigi = Stopwatch.StartNew();
@@ -303,7 +332,7 @@ class Cubuk : Form {
         StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center;
         sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.LineLimit; return sf;
     }
-    int SolBosluk { get { return Px(3) + Px(14) + Px(2); } } // simge ve cevresi
+    int SolBosluk { get { return Px(5) + Px(14) + Px(2); } } // simge ve cevresi
 
     // Kisa ad: dar dugme, buyuk yazi. Uzun ad: once alt satira gecer, sonra genisler, sonra yazi kuculur.
     readonly Dictionary<string, KeyValuePair<Font, int>> olculen = new Dictionary<string, KeyValuePair<Font, int>>();
@@ -360,7 +389,7 @@ class Cubuk : Form {
                 int x = bos; son = 1;
                 foreach (Pencere p in liste) {
                     Olc(g, sf, p, Px(en), h - 2 * bos);
-                    int w = SolBosluk + p.En + Px(1);
+                    int w = SolBosluk + p.En + Px(3);
                     if (x + w > Width - Px(38) && x > bos) { x = bos; son++; }
                     p.Yer = new Rectangle(x, (son - 1) * h + bos, w, h - 2 * bos);
                     x += w + bos;
@@ -386,21 +415,22 @@ class Cubuk : Form {
         g.Clear(acik ? Color.FromArgb(238, 238, 242) : Color.FromArgb(32, 32, 32));
         Color yazi = acik ? Color.Black : Color.White, soluk = acik ? Color.FromArgb(95, 95, 95) : Color.FromArgb(175, 175, 175);
         Rectangle ky = KutuYeri; // hizli erisim kutusu
-        using (SolidBrush f = new SolidBrush(kutuUstunde ? Color.FromArgb(255, 176, 66) : Color.FromArgb(235, 140, 20))) g.FillRectangle(f, ky);
+        g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        Cizim.Dugme(g, ky, kutuUstunde ? Color.FromArgb(250, 168, 60) : Color.FromArgb(232, 138, 26), olcek, acik, 16);
         using (Font sf2 = new Font("Segoe UI Symbol", 13f)) TextRenderer.DrawText(g, "\u26A1", sf2, ky, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         foreach (Pencere p in liste) {
             bool a = p.H == aktif, u = p.H == uzerinde;
-            Color z = acik ? (a ? Color.White : u ? Color.FromArgb(250, 250, 250) : Color.FromArgb(226, 226, 231))
-                           : (a ? Color.FromArgb(78, 78, 78) : u ? Color.FromArgb(64, 64, 64) : Color.FromArgb(46, 46, 46));
-            using (SolidBrush f = new SolidBrush(z)) g.FillRectangle(f, p.Yer);
-            if (a) using (SolidBrush f = new SolidBrush(Color.FromArgb(0, 120, 212))) g.FillRectangle(f, p.Yer.X, p.Yer.Bottom - Px(3), p.Yer.Width, Px(3));
-            int s = Px(14), x = p.Yer.X + Px(3);
+            Color z = acik ? (a ? Color.FromArgb(252, 252, 255) : u ? Color.FromArgb(246, 246, 250) : Color.FromArgb(232, 232, 237))
+                           : (a ? Color.FromArgb(82, 84, 90) : u ? Color.FromArgb(70, 71, 76) : Color.FromArgb(52, 53, 57));
+            Cizim.Dugme(g, p.Yer, z, olcek, acik, acik ? 5 : 9);
+            if (a) AltCizgi(g, p.Yer, false);
+            int s = Px(14), x = p.Yer.X + Px(5);
             if (p.Simge != null) try { using (Bitmap b = p.Simge.ToBitmap()) g.DrawImage(b, new Rectangle(x, p.Yer.Y + (p.Yer.Height - s) / 2, s, s)); } catch { }
             using (SolidBrush f = new SolidBrush(IsIconic(p.H) ? soluk : yazi)) using (StringFormat sf = Bicim()) {
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
                 g.DrawString(Kisa(p.Ad), p.Yazi ?? yazilar[0], f, new RectangleF(p.Yer.X + SolBosluk, p.Yer.Y, p.En, p.Yer.Height), sf);
             }
-            if (yanan.Contains(p.H)) LedCiz(g, p.Yer);
+            if (yanan.Contains(p.H)) AltCizgi(g, p.Yer, true);
         }
     }
 

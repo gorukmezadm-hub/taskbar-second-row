@@ -12,14 +12,14 @@ Windows 10 let you drag the taskbar to two rows. Windows 11 doesn't, and once th
 
 ## What it does
 
-- **One button per window, with its name.** Long names wrap to up to three lines, and the text shrinks to fit.
+- **One button per window, with its name.** Long names wrap, and the text shrinks to fit, down to a smallest size you choose. The program's name is left off the end, since the icon already shows it.
 - **Modern look.** Rounded, softly lit buttons that match Windows 11.
 - **Buttons size themselves.** They are wide when few windows are open and narrow as the row fills. When one row isn't enough, another appears.
 - **Windows of the same program stay together.** Classic and new Outlook count as one program.
 - **Notifications you can see.** A flowing colour line appears under a window that wants attention and goes away when you open it.
 - **Large live previews.** Rest on a button for 2 seconds to see the window, even a minimized one. After that, other previews open at once until you click.
 - **Shortcut box.** The orange button on the right opens your own list of files, programs and scripts. Add one with **+**.
-- **Settings.** Preview delay and size, light on/off and colour speed, button size and width.
+- **Settings.** Preview delay and size, light on/off and colour speed, button size and width, smallest text.
 - **Eight languages** and a built-in quick guide: Türkçe, English, Français, Español, Deutsch, Italiano, Português, Dansk.
 - **Reserves its own space**, so maximized windows don't cover it. Follows the Windows light or dark theme.
 
@@ -86,14 +86,14 @@ Built with [Claude Code](https://claude.com/claude-code). MIT licensed.
 
 Windows 10'da görev çubuğu iki sıra yapılabiliyordu, Windows 11'de yapılamıyor. Second Row, görev çubuğunun hemen üstüne kendi sırasını ekler. Windows'un dosyalarına dokunmaz, yönetici izni istemez.
 
-- **Her pencereye adıyla ayrı düğme.** Uzun adlar üç satıra kadar yayılır, yazı sığacak kadar küçülür.
+- **Her pencereye adıyla ayrı düğme.** Uzun adlar alt satıra geçer, yazı sizin seçtiğiniz sınıra kadar küçülür. Sondaki program adı yazılmaz, simge zaten gösterir.
 - **Modern görünüm.** Yuvarlak köşeli, hafif gölgeli düğmeler.
 - **Kendiliğinden ayarlanan genişlik.** Az pencerede düğmeler geniş, çok pencerede dardır. Sığmazsa yeni sıra açılır.
 - **Aynı programın pencereleri yan yana durur.**
 - **Bildirim çizgisi.** Dikkat isteyen pencerenin altında renkli bir çizgi akar, pencereyi açınca söner.
 - **Büyük canlı önizleme.** Bir düğmenin üstünde 2 saniye bekleyince pencere büyük görünür. Sonra, siz tıklayana kadar öbürleri beklemeden açılır.
 - **Kısayol kutusu.** Sağdaki turuncu düğme kendi dosya, program ve betik listenizi açar.
-- **Ayarlar.** En sağdaki ince çizgiye tıklayın: önizleme süresi ve boyutu, bildirim ışığı, düğme boyu ve sekiz dil. Oradaki **?** kısa kılavuzu açar.
+- **Ayarlar.** En sağdaki ince çizgiye tıklayın: önizleme süresi ve boyutu, bildirim ışığı, düğme boyu, en küçük yazı ve sekiz dil. Oradaki **?** kısa kılavuzu açar.
 
 **Kurulum:** [Releases](../../releases/latest) sayfasından `SecondRow.zip` dosyasını indirin, kalıcı bir klasöre açın ve `SecondRow.exe` dosyasını çalıştırın. Windows ile başlaması için `Win+R` > `shell:startup` klasörüne kısayolunu koyun. Program imzalı olmadığı için SmartScreen ilk açılışta uyarabilir. İsterseniz `build.cmd` ile kendiniz derleyebilirsiniz.
 

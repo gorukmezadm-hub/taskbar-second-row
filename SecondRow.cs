@@ -16,7 +16,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 class Pencere {
-    public IntPtr H; public uint Pid; public string Ad, Grup, Prog = ""; public int Sayi = -1; public Icon Simge; public DateTime SimgeZamani; public int Sira;
+    public IntPtr H; public uint Pid; public string Ad, Kisa = "", Grup, Prog = "", Urun = ""; public int Sayi = -1; public Icon Simge; public DateTime SimgeZamani; public int Sira;
     public Rectangle Yer; public Font Yazi; public int En;
 }
 
@@ -234,6 +234,8 @@ static class Dil {
         { "Buttons", new string[] { "Boutons", "Botones", "Schaltflächen", "Pulsanti", "Botões", "Knapper" } },
         { "Button size", new string[] { "Taille des boutons", "Tamaño de los botones", "Größe der Schaltflächen", "Dimensione pulsanti", "Tamanho dos botões", "Knapstørrelse" } },
         { "Widest when few windows are open", new string[] { "Largeur max. avec peu de fenêtres", "Ancho máx. con pocas ventanas", "Max. Breite bei wenigen Fenstern", "Larghezza max. con poche finestre", "Largura máx. com poucas janelas", "Maks. bredde ved få vinduer" } },
+        { "Smallest text", new string[] { "Texte le plus petit", "Texto más pequeño", "Kleinste Schrift", "Testo più piccolo", "Texto mais pequeno", "Mindste tekst" } },
+        { " pt", new string[] { " pt", " pt", " pt", " pt", " pt", " pt" } },
         { "Reset to defaults", new string[] { "Valeurs par défaut", "Restablecer valores", "Auf Standard zurücksetzen", "Ripristina predefiniti", "Repor predefinições", "Gendan standard" } },
         { "Choose a program or file to add", new string[] { "Choisissez un programme ou un fichier à ajouter", "Elige un programa o archivo para añadir", "Programm oder Datei zum Hinzufügen wählen", "Scegli un programma o file da aggiungere", "Escolha um programa ou ficheiro a adicionar", "Vælg et program eller en fil, der skal tilføjes" } },
         { "All files", new string[] { "Tous les fichiers", "Todos los archivos", "Alle Dateien", "Tutti i file", "Todos os ficheiros", "Alle filer" } },
@@ -333,10 +335,10 @@ class YardimPenceresi : Form {
 
 // Ayarlar: programin yanindaki settings.ini dosyasinda durur
 static class Ayar {
-    public static string Dili = ""; public static bool OnizAcik, IsikAcik; public static double Bekleme, OnizBoy, RenkHizi, DugmeBoy, Genisleme;
+    public static string Dili = ""; public static bool OnizAcik, IsikAcik; public static double Bekleme, OnizBoy, RenkHizi, DugmeBoy, Genisleme, EnKucuk;
     static string Dosya { get { return System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini"); } }
     static Ayar() { Varsayilan(); }
-    public static void Varsayilan() { OnizAcik = IsikAcik = true; Bekleme = 2; OnizBoy = 100; RenkHizi = 1; DugmeBoy = 90; Genisleme = 2; }
+    public static void Varsayilan() { OnizAcik = IsikAcik = true; Bekleme = 2; OnizBoy = 100; RenkHizi = 1; DugmeBoy = 90; Genisleme = 2; EnKucuk = 7; }
     static double Oku(string s, double az, double cok, double ilk) {
         double v; return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) && v >= az && v <= cok ? v : ilk;
     }
@@ -348,6 +350,7 @@ static class Ayar {
                 if (a == "language") Dili = v; else if (a == "preview") OnizAcik = v != "0"; else if (a == "light") IsikAcik = v != "0";
                 else if (a == "preview_delay") Bekleme = Oku(v, 0.5, 5, 2); else if (a == "preview_size") OnizBoy = Oku(v, 40, 150, 100);
                 else if (a == "light_speed") RenkHizi = Oku(v, 0.2, 3, 1); else if (a == "button_size") DugmeBoy = Oku(v, 50, 140, 90);
+                else if (a == "min_font") EnKucuk = Oku(v, 5, 9, 7);
                 else if (a == "max_width") Genisleme = Oku(v, 1, 3, 2);
             }
         } catch { }
@@ -355,8 +358,8 @@ static class Ayar {
     public static void Kaydet() {
         try {
             System.IO.File.WriteAllText(Dosya, string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "language={7}\r\npreview={0}\r\npreview_delay={1}\r\npreview_size={2}\r\nlight={3}\r\nlight_speed={4}\r\nbutton_size={5}\r\nmax_width={6}\r\n",
-                OnizAcik ? 1 : 0, Bekleme, OnizBoy, IsikAcik ? 1 : 0, RenkHizi, DugmeBoy, Genisleme, Dili));
+                "language={7}\r\npreview={0}\r\npreview_delay={1}\r\npreview_size={2}\r\nlight={3}\r\nlight_speed={4}\r\nbutton_size={5}\r\nmax_width={6}\r\nmin_font={8}\r\n",
+                OnizAcik ? 1 : 0, Bekleme, OnizBoy, IsikAcik ? 1 : 0, RenkHizi, DugmeBoy, Genisleme, Dili, EnKucuk));
         } catch { }
     }
 }
@@ -414,6 +417,8 @@ class AyarPenceresi : Form {
         Ekle(3, "", 18, null, null, 0, 0, 0, 0, null, isikVar);
         Ekle(0, Cubuk.D("D\u00fc\u011fmeler", "Buttons"), 26, null, null, 0, 0, 0, 0, null, hep);
         Ekle(2, Cubuk.D("D\u00fc\u011fme boyutu", "Button size"), 46, delegate { return Ayar.DugmeBoy; }, delegate(double v) { Ayar.DugmeBoy = v; }, 50, 140, 5, 90, yuzde, hep);
+        satirlar[satirlar.Count - 1].BirakincaUygula = true;
+        Ekle(2, Cubuk.D("En küçük yazı", "Smallest text"), 46, delegate { return Ayar.EnKucuk; }, delegate(double v) { Ayar.EnKucuk = v; }, 5, 9, 0.5, 7, delegate(double v) { return v.ToString("0.0") + Cubuk.D(" punto", " pt"); }, hep);
         satirlar[satirlar.Count - 1].BirakincaUygula = true;
         Ekle(2, Cubuk.D("Az pencerede en \u00e7ok geni\u015fleme", "Widest when few windows are open"), 52, delegate { return Ayar.Genisleme; }, delegate(double v) { Ayar.Genisleme = v; }, 1, 3, 0.1, 2, kat, hep);
         Ekle(4, Cubuk.D("Varsay\u0131lana d\u00f6n", "Reset to defaults"), 32, null, null, 0, 0, 0, 0, null, hep);
@@ -524,7 +529,11 @@ class Cubuk : Form {
     readonly System.Windows.Forms.Timer saat = new System.Windows.Forms.Timer();
     readonly ToolTip ipucu = new ToolTip();
     Font[] yazilar, buyukYazilar; float dpi = 1f;
-    static Font[] YaziYap(params float[] b) { Font[] f = new Font[b.Length]; for (int i = 0; i < b.Length; i++) f[i] = new Font("Segoe UI", b[i] * (float)Ayar.DugmeBoy / 100); return f; }
+    Font[] YaziYap(params float[] b) { // ayardaki en kucuk yazidan kucugu kullanilmaz; sigmayan adin sonu "..." olur
+        float enk = Math.Min((float)Ayar.EnKucuk, (Px(38) - 2 * Px(3) - 1) / (1.78f * dpi)); List<Font> f = new List<Font>(); // en az bir satir dugmeye sigsin
+        foreach (float v in b) { float y = v * (float)Ayar.DugmeBoy / 100; if (y > enk + 0.05f) f.Add(new Font("Segoe UI", y)); }
+        if (f.Count < b.Length) f.Add(new Font("Segoe UI", enk)); return f.ToArray();
+    }
     void BoyKur() { // dugme boyu ayari: butun olculer ve yazilar birlikte buyur
         olcek = dpi * (float)Ayar.DugmeBoy / 100; olculen.Clear();
         yazilar = YaziYap(8.5f, 8f, 7.5f, 7f, 6.5f, 6f); buyukYazilar = YaziYap(10f, 9.25f);
@@ -721,10 +730,10 @@ class Cubuk : Form {
             string ad = Baslik(h); if (ad.Length == 0) return true;
             Pencere p;
             if (!bilinen.TryGetValue(h, out p)) {
-                p = new Pencere(); p.H = h; p.Sira = ++sayac; GetWindowThreadProcessId(h, out p.Pid); p.Prog = GrupAl(p.Pid); p.Grup = p.Prog == "olk" ? "outlook" : p.Prog; bilinen[h] = p;
+                p = new Pencere(); p.H = h; p.Sira = ++sayac; GetWindowThreadProcessId(h, out p.Pid); p.Prog = GrupAl(p.Pid); p.Urun = UrunAl(p.Pid); p.Grup = p.Prog == "olk" ? "outlook" : p.Prog; bilinen[h] = p;
             }
             if (p.Simge == null && (DateTime.Now - p.SimgeZamani).TotalSeconds > 10) { p.SimgeZamani = DateTime.Now; p.Simge = SimgeAl(h, p.Pid); }
-            p.Ad = ad; yeni.Add(p); var.Add(h);
+            if (p.Ad != ad) { p.Ad = ad; p.Kisa = Kisa(ad, p.Urun); } yeni.Add(p); var.Add(h);
             return true;
         }, IntPtr.Zero);
         IntPtr enUst = IntPtr.Zero; bool secili = false; // liste bu anda ustten alta sirali
@@ -759,7 +768,7 @@ class Cubuk : Form {
     // Kisa ad: dar dugme, buyuk yazi. Uzun ad: once alt satira gecer, sonra genisler, sonra yazi kuculur.
     readonly Dictionary<string, KeyValuePair<Font, int>> olculen = new Dictionary<string, KeyValuePair<Font, int>>();
     void Olc(Graphics g, StringFormat sf, Pencere p, int enCok, int yuk) { // olculen adlar saklanir, kalabalikta yavaslamasin
-        string a = enCok + "|" + p.Ad; KeyValuePair<Font, int> o;
+        string a = enCok + "|" + p.Kisa; KeyValuePair<Font, int> o;
         if (!olculen.TryGetValue(a, out o)) {
             OlcYeni(g, sf, p, enCok, yuk); o = new KeyValuePair<Font, int>(p.Yazi, p.En);
             if (olculen.Count > 3000) olculen.Clear(); olculen[a] = o;
@@ -767,7 +776,7 @@ class Cubuk : Form {
         p.Yazi = o.Key; p.En = o.Value;
     }
     void OlcYeni(Graphics g, StringFormat sf, Pencere p, int enCok, int yuk) {
-        string ad = Kisa(p.Ad); int sigan, sat;
+        string ad = p.Kisa; int sigan, sat;
         int tek = (int)Math.Ceiling(g.MeasureString(ad, yazilar[0], 10000, sf).Width) + 1;
         if (tek <= Px(52)) { p.Yazi = yazilar[0]; p.En = Math.Max(tek, Px(24)); return; }
         foreach (Font y in yazilar) {
@@ -793,10 +802,10 @@ class Cubuk : Form {
         foreach (Pencere p in liste) {
             int w = Math.Max(p.Yer.Width, (int)(p.Yer.Width * kat));
             p.En += w - p.Yer.Width; p.Yer = new Rectangle(x, p.Yer.Y, w, p.Yer.Height); x += w + bos;
-            string ad = Kisa(p.Ad); // yer acilinca yazi da buyusun
+            string ad = p.Kisa; // yer acilinca yazi da buyusun
             foreach (Font y in buyukYazilar.Concat(yazilar)) {
                 if (y == p.Yazi) break;
-                float kelime = 0; foreach (string k in ad.Split(' ')) kelime = Math.Max(kelime, g.MeasureString(k, y, 10000, sf).Width);
+                float kelime = 0; foreach (string k in ad.Split(' ')) if (k.Length <= 22) kelime = Math.Max(kelime, g.MeasureString(k, y, 10000, sf).Width);
                 int sigan, sat; g.MeasureString(ad, y, new SizeF(p.En, yuk), sf, out sigan, out sat);
                 if (kelime <= p.En && sigan >= ad.Length) { p.Yazi = y; break; }
             }
@@ -853,17 +862,24 @@ class Cubuk : Form {
             if (p.Simge != null) try { using (Bitmap b = p.Simge.ToBitmap()) g.DrawImage(b, new Rectangle(x, p.Yer.Y + (p.Yer.Height - s) / 2, s, s)); } catch { }
             using (SolidBrush f = new SolidBrush(IsIconic(p.H) ? soluk : yazi)) using (StringFormat sf = Bicim()) {
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-                g.DrawString(Kisa(p.Ad), p.Yazi ?? yazilar[0], f, new RectangleF(p.Yer.X + SolBosluk, p.Yer.Y, p.En, p.Yer.Height), sf);
+                g.DrawString(p.Kisa, p.Yazi ?? yazilar[0], f, new RectangleF(p.Yer.X + SolBosluk, p.Yer.Y, p.En, p.Yer.Height), sf);
             }
             if (Ayar.IsikAcik && yanan.Contains(p.H)) AltCizgi(g, p.Yer, true);
         }
     }
 
     // Simge zaten programi gosteriyor; adin sonundaki program adini at, dosya adina yer kalsin
-    static string Kisa(string s) {
-        foreach (string e in new string[] { " - Google Chrome", " - File Explorer", " - Excel", " - Word", " - PowerPoint", " - Visual Studio Code", " - Outlook", " | Microsoft Teams" })
-            if (s.Length > e.Length && s.EndsWith(e, StringComparison.OrdinalIgnoreCase)) return s.Substring(0, s.Length - e.Length);
-        return s;
+    static readonly string[] sonAdlar = { "Google Chrome", "File Explorer", "Excel", "Word", "PowerPoint", "Visual Studio Code", "Outlook", "Microsoft Teams", "Mozilla Firefox", "Microsoft Edge", "Notepad" };
+    static string Kisa(string s, string urun) {
+        Match m = Regex.Match(s, @"^(.+?)\s+[-\u2013\u2014|]\s+((?:(?!\s[-\u2013\u2014|]\s).)+)$"); if (!m.Success) return s;
+        string son = m.Groups[2].Value.Replace("\u200b", "").Trim(); bool at = false;
+        foreach (string e in sonAdlar) if (son.Equals(e, StringComparison.OrdinalIgnoreCase)) at = true;
+        // "Adobe Acrobat (64-bit)" gibi: programin kendi adiyla basliyorsa
+        if (!at && urun.Length > 3 && Regex.IsMatch(son, "^" + Regex.Escape(urun) + @"(\s|$)", RegexOptions.IgnoreCase) && son.Length <= urun.Length + 20 && !Regex.IsMatch(son, @"\.\w{2,5}$")) at = true;
+        return at ? m.Groups[1].Value.Trim() : s;
+    }
+    static string UrunAl(uint pid) {
+        try { using (Process p = Process.GetProcessById((int)pid)) return (p.MainModule.FileVersionInfo.FileDescription ?? "").Trim(); } catch { return ""; }
     }
 
     // Hizli erisim kutusu: "Kutu" klasorundeki kisayollar. Aciklamasi "gizli" olan penceresiz calisir.

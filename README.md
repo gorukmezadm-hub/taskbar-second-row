@@ -20,6 +20,7 @@ Windows 10 let you drag the taskbar to two rows. Windows 11 doesn't, and once th
 - **Large live previews.** Rest on a button for 2 seconds to see the window, even a minimized one. After that, other previews open at once until you click.
 - **Shortcut box.** The orange button on the right opens your own list of files, programs and scripts. Add one with **+**.
 - **Settings.** Preview delay and size, light on/off and colour speed, button size and width, smallest text.
+- **One-click update.** **Update** in the settings window installs the latest version and restarts the program.
 - **Eight languages** and a built-in quick guide: Türkçe, English, Français, Español, Deutsch, Italiano, Português, Dansk.
 - **Reserves its own space**, so maximized windows don't cover it. Follows the Windows light or dark theme.
 
@@ -41,6 +42,12 @@ build.cmd
 
 It works well with these settings under *Settings > Personalization > Taskbar > Taskbar behaviors*: always combine taskbar buttons, and the small taskbar size if your Windows version has it.
 
+## Update
+
+Click the thin line at the far right, then **Update**. Second Row downloads the latest release from this page, checks its SHA-256 digest, replaces itself and restarts. Your settings and shortcuts stay. A virus scan can make this take up to about 15 seconds.
+
+Versions before 1.2.2 don't have the button: download `SecondRow.zip` once and replace `SecondRow.exe` yourself.
+
 ## Use
 
 | Action | Result |
@@ -58,7 +65,7 @@ A blue line marks the selected window. When none is selected, a light blue line 
 
 ## Good to know
 
-- Tested on one PC: Windows 11 26H2 (build 26300), one screen at 100% scaling.
+- Tested on one PC: Windows 11 26H2 (build 26300), with one screen at 100% scaling and with three screens, the main one at 125%.
 - It appears on the primary screen only.
 - The translations haven't been checked by native speakers. Corrections are welcome.
 - Some notification checks read English text from the Windows taskbar. On other display languages the colour line may miss some notifications or show extra ones.
@@ -66,7 +73,7 @@ A blue line marks the selected window. When none is selected, a light blue line 
 
 ## Privacy
 
-Second Row makes no network connections and writes no logs. It reads window titles, icons and taskbar badge text only to draw the row. Previews are drawn live by Windows and never saved. Your settings are kept in `settings.ini` next to the program.
+Second Row connects to the internet only when you click **Update**, and then only to GitHub. It never checks by itself. It writes no logs. It reads window titles, icons and taskbar badge text only to draw the row. Previews are drawn live by Windows and never saved. Your settings are kept in `settings.ini` next to the program.
 
 ## Uninstall
 
@@ -94,6 +101,7 @@ Windows 10'da görev çubuğu iki sıra yapılabiliyordu, Windows 11'de yapılam
 - **Büyük canlı önizleme.** Bir düğmenin üstünde 2 saniye bekleyince pencere büyük görünür. Sonra, siz tıklayana kadar öbürleri beklemeden açılır.
 - **Kısayol kutusu.** Sağdaki turuncu düğme kendi dosya, program ve betik listenizi açar.
 - **Ayarlar.** En sağdaki ince çizgiye tıklayın: önizleme süresi ve boyutu, bildirim ışığı, düğme boyu, en küçük yazı ve sekiz dil. Oradaki **?** kısa kılavuzu açar.
+- **Tek tıkla güncelleme.** Ayarlardaki **Güncelle** düğmesi son sürümü indirir, doğrular, kurar ve programı yeniden açar. 1.2.2'den eski sürümlerde düğme yoktur; bir kez elle indirin.
 
 **Kurulum:** [Releases](../../releases/latest) sayfasından `SecondRow.zip` dosyasını indirin, kalıcı bir klasöre açın ve `SecondRow.exe` dosyasını çalıştırın. Windows ile başlaması için `Win+R` > `shell:startup` klasörüne kısayolunu koyun. Program imzalı olmadığı için SmartScreen ilk açılışta uyarabilir. İsterseniz `build.cmd` ile kendiniz derleyebilirsiniz.
 
@@ -101,4 +109,4 @@ Windows 10'da görev çubuğu iki sıra yapılabiliyordu, Windows 11'de yapılam
 
 **Kapatmak:** Çubuğa sağ tıklayıp **İkinci çubuğu kapat** deyin.
 
-**Sınırlar:** Tek bilgisayarda, Windows 11 26H2 ve tek ekranla denendi. Yalnız ana ekranda görünür. Bildirimlerin bir kısmı İngilizce Windows metinlerine bakar; Türkçe Windows'ta eksik veya fazla yanabilir. İnternete bağlanmaz, kayıt tutmaz.
+**Sınırlar:** Tek bilgisayarda, Windows 11 26H2 ile, tek ekranda ve üç ekranda denendi. Yalnız ana ekranda görünür. Bildirimlerin bir kısmı İngilizce Windows metinlerine bakar; Türkçe Windows'ta eksik veya fazla yanabilir. İnternete yalnız siz **Güncelle** düğmesine basınca ve yalnız GitHub'a bağlanır. Kayıt tutmaz.

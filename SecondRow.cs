@@ -15,9 +15,33 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+[assembly: System.Reflection.AssemblyTitle("Second Row")]
+[assembly: System.Reflection.AssemblyVersion(Guncelle.Surum + ".0")]
+
 class Pencere {
     public IntPtr H; public uint Pid; public string Ad, Kisa = "", Grup, Prog = "", Urun = ""; public int Sayi = -1; public Icon Simge; public DateTime SimgeZamani; public int Sira;
     public Rectangle Yer; public Font Yazi; public int En;
+}
+
+// Ana ekranin gercek yeri ve olcegi. Ekran takilip cikarilinca ya da olcek degisince program calisirken degisir;
+// .NET'in Screen sinifi ve punto yazilar acilistaki olcekte kaldigi icin dogrudan Windows'a sorulur.
+static class Ekran {
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct BILGI { public int boy; public RECT ekran, is_; public uint bayrak; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point p, uint f);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref BILGI b);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int tip, out uint x, out uint y);
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    public static Rectangle Yer; public static float Olcek = 1f;
+    public static void Baslat() { try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch { } SetProcessDPIAware(); } // her ekranin kendi olcegi
+    public static bool Degisti() { // yeni degerleri okur
+        IntPtr m = MonitorFromPoint(Point.Empty, 1); BILGI b = new BILGI(); b.boy = Marshal.SizeOf(typeof(BILGI)); if (!GetMonitorInfo(m, ref b)) return false;
+        uint x = 96, y; try { if (GetDpiForMonitor(m, 0, out x, out y) != 0) x = 96; } catch { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) x = (uint)g.DpiX; }
+        Rectangle r = Rectangle.FromLTRB(b.ekran.L, b.ekran.T, b.ekran.R, b.ekran.B); float o = x / 96f;
+        if (r.Width < 1 || (r == Yer && o == Olcek)) return false; Yer = r; Olcek = o; return true;
+    }
+    public static Font Yazi(string ad, float punto) { return new Font(ad, punto * 96 / 72 * Olcek, GraphicsUnit.Pixel); }
 }
 
 static class Cizim {
@@ -62,7 +86,7 @@ class Onizleme : Form {
     public Onizleme(Pencere p, Rectangle dugme, float olcek, bool acikTema) {
         Kaynak = p.H; ad = p.Ad; simge = p.Simge; acik = acikTema; ust = (int)(30 * olcek); kenar = (int)(8 * olcek);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Onizleme"; Font = new Font("Segoe UI", 9.5f);
+        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Onizleme"; Font = Ekran.Yazi("Segoe UI", 9.5f);
         int kod = DwmRegisterThumbnail(Handle, Kaynak, out kucuk); SIZE s = new SIZE(); if (kod == 0) DwmQueryThumbnailSourceSize(kucuk, out s);
         if (IsIconic(Kaynak) || s.W < 50 || s.H < 50) { // kucultulmus pencerede asil boyu al
             YERLESIM y = new YERLESIM(); y.boy = Marshal.SizeOf(typeof(YERLESIM));
@@ -71,9 +95,9 @@ class Onizleme : Form {
                 s.W = tam ? ek.Width : y.normal.R - y.normal.L; s.H = tam ? ek.Height : y.normal.B - y.normal.T;
             }
         }
-        Rectangle ekran = Screen.FromRectangle(dugme).Bounds; // ekrana sigmazsa kucult
+        Rectangle ekran = Ekran.Yer; // ekrana sigmazsa kucult
         double buy = olcek * Ayar.OnizBoy / 100, o = Math.Min(Math.Min(EN * buy, ekran.Width - 4 * kenar) / Math.Max(1, s.W), Math.Min(BOY * buy, dugme.Top - ekran.Top - ust - 3 * kenar) / Math.Max(1, s.H)); int w = Math.Max(1, (int)(s.W * o)), h = Math.Max(1, (int)(s.H * o));
-        int gw = Math.Max(w, (int)(260 * olcek)) + 2 * kenar, gh = h + ust + kenar; Rectangle e = Screen.FromRectangle(dugme).Bounds;
+        int gw = Math.Max(w, (int)(260 * olcek)) + 2 * kenar, gh = h + ust + kenar; Rectangle e = Ekran.Yer;
         Bounds = new Rectangle(Math.Max(e.Left + kenar, Math.Min(dugme.X + dugme.Width / 2 - gw / 2, e.Right - gw - kenar)), Math.Max(e.Top, dugme.Top - gh - kenar), gw, gh);
         if (kucuk != IntPtr.Zero) {
             int x = (gw - w) / 2; OZELLIK z = new OZELLIK(); z.bayrak = 1 | 4 | 8; z.opak = 255; z.gorunur = true;
@@ -133,7 +157,7 @@ static class Menu2 {
             bool basili = (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0; if (!basili) birakildi = true;
             if (basili && birakildi && !m.Bounds.Contains(Cursor.Position)) m.Close();
         };
-        m.Closed += delegate { s.Dispose(); }; s.Start(); m.Show(c, n, ToolStripDropDownDirection.AboveLeft);
+        m.Closed += delegate { s.Dispose(); }; s.Start(); m.Font = Ekran.Yazi("Segoe UI", 9f); m.Show(c, n, ToolStripDropDownDirection.AboveLeft);
     }
 }
 
@@ -151,7 +175,7 @@ class KutuPenceresi : Form {
         this.olcek = olcek; this.dugme = dugme; yer = klasor; calistir = c; ekle = ekleme; acik = acikTema;
         satirBoyu = (int)(38 * olcek); kenar = (int)(6 * olcek); sb = (int)(24 * olcek); bas = (int)(30 * olcek);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Hizli erisim kutusu"; Font = new Font("Segoe UI", 10f); Doldur();
+        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Hizli erisim kutusu"; Font = Ekran.Yazi("Segoe UI", 10f); Doldur();
         saat.Interval = 40; saat.Tick += delegate { // disariya tiklaninca kapan
             bool basili = (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0;
             if (basili && !menuAcik && !Bounds.Contains(Cursor.Position) && !this.dugme.Contains(Cursor.Position)) Close();
@@ -236,6 +260,14 @@ static class Dil {
         { "Widest when few windows are open", new string[] { "Largeur max. avec peu de fenêtres", "Ancho máx. con pocas ventanas", "Max. Breite bei wenigen Fenstern", "Larghezza max. con poche finestre", "Largura máx. com poucas janelas", "Maks. bredde ved få vinduer" } },
         { "Smallest text", new string[] { "Texte le plus petit", "Texto más pequeño", "Kleinste Schrift", "Testo più piccolo", "Texto mais pequeno", "Mindste tekst" } },
         { " pt", new string[] { " pt", " pt", " pt", " pt", " pt", " pt" } },
+        { "Version", new string[] { "Version", "Versión", "Version", "Versione", "Versão", "Version" } },
+        { "Update", new string[] { "Mettre à jour", "Actualizar", "Aktualisieren", "Aggiorna", "Atualizar", "Opdater" } },
+        { "Checking...", new string[] { "Vérification...", "Comprobando...", "Wird geprüft...", "Verifica...", "A verificar...", "Søger..." } },
+        { "Up to date", new string[] { "À jour", "Actualizado", "Aktuell", "Aggiornato", "Atualizado", "Opdateret" } },
+        { "Downloading...", new string[] { "Téléchargement...", "Descargando...", "Wird geladen...", "Download...", "A transferir...", "Henter..." } },
+        { "Installing...", new string[] { "Installation...", "Instalando...", "Wird installiert...", "Installazione...", "A instalar...", "Installerer..." } },
+        { "Failed, open page", new string[] { "Échec, ouvrir la page", "Error, abrir página", "Fehler, Seite öffnen", "Errore, apri pagina", "Falhou, abrir página", "Fejl, åbn siden" } },
+        { "Updated: ", new string[] { "Mis à jour : ", "Actualizado: ", "Aktualisiert: ", "Aggiornato: ", "Atualizado: ", "Opdateret: " } },
         { "Reset to defaults", new string[] { "Valeurs par défaut", "Restablecer valores", "Auf Standard zurücksetzen", "Ripristina predefiniti", "Repor predefinições", "Gendan standard" } },
         { "Choose a program or file to add", new string[] { "Choisissez un programme ou un fichier à ajouter", "Elige un programa o archivo para añadir", "Programm oder Datei zum Hinzufügen wählen", "Scegli un programma o file da aggiungere", "Escolha um programa ou ficheiro a adicionar", "Vælg et program eller en fil, der skal tilføjes" } },
         { "All files", new string[] { "Tous les fichiers", "Todos los archivos", "Alle Dateien", "Tutti i file", "Todos os ficheiros", "Alle filer" } },
@@ -256,55 +288,55 @@ static class Dil {
             "Çizgiler", "Mavi: seçili pencere. Açık mavi: hiçbiri seçili değilken en üstte görünen pencere. Akan renkler: yeni bildirim.",
             "Önizleme", "Bir düğmenin üstünde {0} bekle, büyük önizleme açılır. Sonra öbür düğmelerde beklemeden açılır. Herhangi bir yere tıklayınca süre baştan başlar.",
             "Turuncu kutu", "Kısayolların burada durur. + ile ekle. Kısayola sağ tıklayıp kutudan çıkar; asıl dosya silinmez.",
-            "Ayarlar", "En sağdaki ince çizgiye tıkla. Değişiklikler kendiliğinden kaydedilir. Çubuğu kapatmak için boş bir yerine sağ tıkla." },
+            "Ayarlar", "En sağdaki ince çizgiye tıkla. Değişiklikler kendiliğinden kaydedilir. Güncelle düğmesi son sürümü kurar. Çubuğu kapatmak için boş bir yerine sağ tıkla." },
         new string[] { "Windows", "Every open window has its own button with its name. Click to bring it up, click again to minimise it. Right-click to close it.",
             "Lines", "Blue: the selected window. Light blue: the topmost visible window when none is selected. Flowing colours: a new notification.",
             "Preview", "Rest on a button for {0} to open a large preview. After that, other buttons open theirs at once. Any click starts the delay again.",
             "Orange box", "Your shortcuts. Add one with +. Right-click a shortcut to remove it; the original file is not deleted.",
-            "Settings", "Click the thin line at the far right. Changes are saved automatically. To exit, right-click an empty part of the bar." },
+            "Settings", "Click the thin line at the far right. Changes are saved automatically. Update installs the latest version. To exit, right-click an empty part of the bar." },
         new string[] { "Fenêtres", "Chaque fenêtre ouverte a son bouton, avec son nom. Cliquez pour l'afficher, cliquez encore pour la réduire. Clic droit pour la fermer.",
             "Lignes", "Bleu : la fenêtre sélectionnée. Bleu clair : la fenêtre visible au premier plan si aucune n'est sélectionnée. Couleurs mouvantes : nouvelle notification.",
             "Aperçu", "Restez {0} sur un bouton pour ouvrir un grand aperçu. Ensuite, les autres s'ouvrent aussitôt. Tout clic relance le délai.",
             "Boîte orange", "Vos raccourcis. Ajoutez-en avec +. Clic droit sur un raccourci pour le retirer ; le fichier d'origine n'est pas supprimé.",
-            "Paramètres", "Cliquez sur la fine ligne tout à droite. Les changements sont enregistrés automatiquement. Pour quitter, clic droit sur une zone vide de la barre." },
+            "Paramètres", "Cliquez sur la fine ligne tout à droite. Les changements sont enregistrés automatiquement. Mettre à jour installe la dernière version. Pour quitter, clic droit sur une zone vide de la barre." },
         new string[] { "Ventanas", "Cada ventana abierta tiene su botón con su nombre. Haz clic para mostrarla y otra vez para minimizarla. Clic derecho para cerrarla.",
             "Líneas", "Azul: la ventana seleccionada. Azul claro: la ventana visible en primer plano si no hay ninguna seleccionada. Colores en movimiento: nueva notificación.",
             "Vista previa", "Quédate {0} sobre un botón para abrir una vista previa grande. Después, las demás se abren al instante. Cualquier clic reinicia la espera.",
             "Caja naranja", "Tus accesos directos. Añade con +. Clic derecho en uno para quitarlo; el archivo original no se borra.",
-            "Ajustes", "Haz clic en la línea fina del extremo derecho. Los cambios se guardan solos. Para salir, clic derecho en una zona vacía de la barra." },
+            "Ajustes", "Haz clic en la línea fina del extremo derecho. Los cambios se guardan solos. Actualizar instala la última versión. Para salir, clic derecho en una zona vacía de la barra." },
         new string[] { "Fenster", "Jedes offene Fenster hat eine Schaltfläche mit seinem Namen. Klicken holt es nach vorn, erneutes Klicken minimiert es. Rechtsklick zum Schließen.",
             "Linien", "Blau: das ausgewählte Fenster. Hellblau: das oberste sichtbare Fenster, wenn keines ausgewählt ist. Fließende Farben: neue Benachrichtigung.",
             "Vorschau", "{0} auf einer Schaltfläche verweilen, dann öffnet sich eine große Vorschau. Danach öffnen sich die anderen sofort. Jeder Klick startet die Wartezeit neu.",
             "Orange Box", "Ihre Verknüpfungen. Mit + hinzufügen. Rechtsklick auf eine Verknüpfung entfernt sie; die Originaldatei bleibt erhalten.",
-            "Einstellungen", "Auf die dünne Linie ganz rechts klicken. Änderungen werden automatisch gespeichert. Zum Beenden Rechtsklick auf eine leere Stelle der Leiste." },
+            "Einstellungen", "Auf die dünne Linie ganz rechts klicken. Änderungen werden automatisch gespeichert. Aktualisieren installiert die neueste Version. Zum Beenden Rechtsklick auf eine leere Stelle der Leiste." },
         new string[] { "Finestre", "Ogni finestra aperta ha un pulsante con il suo nome. Fai clic per mostrarla, ancora clic per ridurla. Clic destro per chiuderla.",
             "Linee", "Blu: la finestra selezionata. Azzurro: la finestra visibile in primo piano se nessuna è selezionata. Colori in movimento: nuova notifica.",
             "Anteprima", "Resta {0} su un pulsante per aprire una grande anteprima. Poi le altre si aprono subito. Qualsiasi clic fa ripartire l'attesa.",
             "Riquadro arancione", "I tuoi collegamenti. Aggiungi con +. Clic destro su un collegamento per rimuoverlo; il file originale non viene eliminato.",
-            "Impostazioni", "Fai clic sulla linea sottile all'estrema destra. Le modifiche si salvano da sole. Per uscire, clic destro su un punto vuoto della barra." },
+            "Impostazioni", "Fai clic sulla linea sottile all'estrema destra. Le modifiche si salvano da sole. Aggiorna installa l'ultima versione. Per uscire, clic destro su un punto vuoto della barra." },
         new string[] { "Janelas", "Cada janela aberta tem um botão com o seu nome. Clique para a mostrar e clique de novo para a minimizar. Clique direito para a fechar.",
             "Linhas", "Azul: a janela selecionada. Azul-claro: a janela visível em primeiro plano quando nenhuma está selecionada. Cores em movimento: nova notificação.",
             "Pré-visualização", "Fique {0} sobre um botão para abrir uma pré-visualização grande. Depois, as outras abrem de imediato. Qualquer clique reinicia a espera.",
             "Caixa laranja", "Os seus atalhos. Adicione com +. Clique direito num atalho para o remover; o ficheiro original não é apagado.",
-            "Definições", "Clique na linha fina à direita. As alterações são guardadas automaticamente. Para sair, clique direito numa zona vazia da barra." },
+            "Definições", "Clique na linha fina à direita. As alterações são guardadas automaticamente. Atualizar instala a versão mais recente. Para sair, clique direito numa zona vazia da barra." },
         new string[] { "Vinduer", "Hvert åbent vindue har sin egen knap med navn. Klik for at vise det, klik igen for at minimere det. Højreklik for at lukke det.",
             "Linjer", "Blå: det valgte vindue. Lyseblå: det øverste synlige vindue, når intet er valgt. Farver i bevægelse: ny notifikation.",
             "Forhåndsvisning", "Hold musen {0} over en knap for at åbne en stor forhåndsvisning. Derefter åbner de andre med det samme. Ethvert klik starter ventetiden forfra.",
             "Orange boks", "Dine genveje. Tilføj med +. Højreklik på en genvej for at fjerne den; den oprindelige fil slettes ikke.",
-            "Indstillinger", "Klik på den tynde linje længst til højre. Ændringer gemmes automatisk. Afslut ved at højreklikke på et tomt sted på linjen." },
+            "Indstillinger", "Klik på den tynde linje længst til højre. Ændringer gemmes automatisk. Opdater installerer den nyeste version. Afslut ved at højreklikke på et tomt sted på linjen." },
     };
 }
 
 // Kisa kullanim kilavuzu: ayar penceresinin soluna acilir
 class YardimPenceresi : Form {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
-    readonly bool acik; readonly float k; readonly string[] metin = Dil.Kilavuz[Dil.No]; readonly Font kalin = new Font("Segoe UI Semibold", 9.5f), baslik = new Font("Segoe UI Semibold", 11f); bool carpida;
+    readonly bool acik; readonly float k; readonly string[] metin = Dil.Kilavuz[Dil.No]; readonly Font kalin = Ekran.Yazi("Segoe UI Semibold", 9.5f), baslik = Ekran.Yazi("Segoe UI Semibold", 11f); bool carpida;
     const TextFormatFlags B = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
     int P(int v) { return (int)Math.Round(v * k); }
     Rectangle Carpi { get { return new Rectangle(Width - P(36), P(10), P(26), P(26)); } }
     public YardimPenceresi(float dpi, bool acikTema) {
         k = dpi; acik = acikTema; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Kullanim kilavuzu"; Font = new Font("Segoe UI", 9.5f); Width = P(380);
+        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Kullanim kilavuzu"; Font = Ekran.Yazi("Segoe UI", 9.5f); Width = P(380);
         using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Height = Ciz(g, false) + P(8);
     }
     int Ciz(Graphics g, bool boya) { // ayni yol hem olcer hem cizer
@@ -331,6 +363,41 @@ class YardimPenceresi : Form {
         float u = P(5), mx = c.X + c.Width / 2f, my = c.Y + c.Height / 2f; using (Pen p = new Pen(yazi, 1.5f * k)) { g.DrawLine(p, mx - u, my - u, mx + u, my + u); g.DrawLine(p, mx - u, my + u, mx + u, my - u); }
         Ciz(g, true);
     }
+}
+
+// Guncelleme: yalniz dugmeye basilinca GitHub'a baglanir; son surumu indirir, SHA-256 ozetini dogrular, exe'yi degistirip yeniden acar
+static class Guncelle {
+    public const string Surum = "1.2.2", Sayfa = "https://github.com/gorukmezadm-hub/taskbar-second-row/releases/latest";
+    static string Api = "https://api.github.com/repos/gorukmezadm-hub/taskbar-second-row/releases/latest", Kok = "https://github.com/gorukmezadm-hub/taskbar-second-row/releases/download/";
+    public static volatile int Durum; // 0 bos, 1 bakiliyor, 2 guncel, 3 indiriliyor, 4 olmadi, 5 kuruluyor (virus taramasi yuzunden 5-15 sn surebilir)
+    public static void Basla(Form ana) {
+        if (Durum == 1 || Durum == 3 || Durum == 5) return; if (Durum == 4) { Durum = 0; try { Process.Start(Sayfa); } catch { } return; }
+        Durum = 1; ThreadPool.QueueUserWorkItem(delegate {
+            try {
+                System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; // TLS 1.2
+                string j = Encoding.UTF8.GetString(Indir(Api)); Match s = Regex.Match(j, "\"tag_name\"\\s*:\\s*\"v?([0-9.]+)\"");
+                if (!s.Success) throw new Exception("surum okunamadi");
+                if (new Version(s.Groups[1].Value) <= new Version(Surum)) { Durum = 2; return; }
+                Match u = Regex.Match(j, "\"browser_download_url\"\\s*:\\s*\"(" + Regex.Escape(Kok) + "[^\"]*SecondRow\\.zip)\""), o = Regex.Match(j, "\"digest\"\\s*:\\s*\"sha256:([0-9a-f]{64})\"");
+                if (!u.Success || !o.Success) throw new Exception("dosya bulunamadi");
+                Durum = 3; byte[] z = Indir(u.Groups[1].Value);
+                using (System.Security.Cryptography.SHA256 h = System.Security.Cryptography.SHA256.Create())
+                    if (BitConverter.ToString(h.ComputeHash(z)).Replace("-", "").ToLowerInvariant() != o.Groups[1].Value) throw new Exception("ozet tutmadi");
+                byte[] exe; using (System.IO.Compression.ZipArchive a = new System.IO.Compression.ZipArchive(new System.IO.MemoryStream(z)))
+                using (System.IO.Stream g = a.GetEntry("SecondRow.exe").Open()) using (System.IO.MemoryStream m = new System.IO.MemoryStream()) { g.CopyTo(m); exe = m.ToArray(); }
+                Durum = 5; Kur(exe); ana.BeginInvoke((MethodInvoker)delegate { ana.Close(); });
+            } catch { Durum = 4; }
+        });
+    }
+    static byte[] Indir(string adres) { using (System.Net.WebClient w = new System.Net.WebClient()) { w.Headers["User-Agent"] = "SecondRow"; return w.DownloadData(adres); } }
+    static void Tasi(string a, string b) { for (int i = 0; ; i++) try { System.IO.File.Move(a, b); return; } catch (System.IO.IOException) { if (i >= 40) throw; Thread.Sleep(500); } } // virus taramasi dosyayi kisa sure tutabilir
+    static void Kur(byte[] exe) { // calisan exe silinemez ama adi degistirilebilir; olmazsa eskisi geri konur
+        string y = Application.ExecutablePath, eski = y + ".old", yeni = y + ".new";
+        System.IO.File.WriteAllBytes(yeni, exe); if (System.IO.File.Exists(eski)) System.IO.File.Delete(eski); Tasi(y, eski);
+        try { Tasi(yeni, y); Process.Start(y, "--updated"); }
+        catch { if (System.IO.File.Exists(y)) System.IO.File.Delete(y); System.IO.File.Move(eski, y); throw; }
+    }
+    public static void Temizle() { ThreadPool.QueueUserWorkItem(delegate { for (int i = 0; i < 10; i++) try { System.IO.File.Delete(Application.ExecutablePath + ".old"); return; } catch { Thread.Sleep(1000); } }); }
 }
 
 // Ayarlar: programin yanindaki settings.ini dosyasinda durur
@@ -366,15 +433,15 @@ static class Ayar {
 
 class AyarSatiri {
     public int Tip; public string Ad; public Func<double> Al; public Action<double> Ver; public Func<double, string> Yaz; public Func<bool> Etkin;
-    public double Az, Cok, Adim, Ilk; public bool BirakincaUygula; public Rectangle Yer; // Tip: 0 baslik, 1 anahtar, 2 kaydirici, 3 renk ornegi, 4 dugme, 5 dil, 6 pencere basligi ve ?
+    public double Az, Cok, Adim, Ilk; public bool BirakincaUygula; public Rectangle Yer; // Tip: 0 baslik, 1 anahtar, 2 kaydirici, 3 renk ornegi, 4 dugme, 5 dil, 6 pencere basligi ve ?, 7 surum ve guncelle
 }
 
 class AyarPenceresi : Form {
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
     readonly List<AyarSatiri> satirlar = new List<AyarSatiri>(); readonly System.Windows.Forms.Timer saat = new System.Windows.Forms.Timer();
-    readonly Action<bool> degisti; readonly Action dilDegisti; YardimPenceresi yardim; bool menuAcik; readonly bool acik; readonly float k; int suruk = -1, ustunde = -1; double gecici;
-    readonly Font kalin = new Font("Segoe UI Semibold", 9.5f), baslik = new Font("Segoe UI Semibold", 11f);
+    readonly Action<bool> degisti; readonly Action dilDegisti; YardimPenceresi yardim; int gorulen; bool menuAcik; readonly bool acik; readonly float k; int suruk = -1, ustunde = -1; double gecici;
+    readonly Font kalin = Ekran.Yazi("Segoe UI Semibold", 9.5f), baslik = Ekran.Yazi("Segoe UI Semibold", 11f);
     int P(int v) { return (int)Math.Round(v * k); }
     Rectangle Soru { get { return new Rectangle(Width - P(18) - P(26), P(10), P(26), P(26)); } }
     public bool YardimAcik { get { return yardim != null && !yardim.IsDisposed; } }
@@ -383,6 +450,7 @@ class AyarPenceresi : Form {
         yardim = new YardimPenceresi(k, acik); yardim.FormClosed += delegate { Invalidate(); }; YardimYanas(); yardim.Show(); Invalidate();
     }
     void YardimYanas() { if (YardimAcik) yardim.Location = new Point(Math.Max(0, Left - yardim.Width - P(8)), Math.Max(0, Bottom - yardim.Height)); }
+    Rectangle GuncelleYeri(Rectangle r) { return new Rectangle(r.Right - P(190), r.Bottom - P(30), P(190), P(30)); }
     void DilMenusu(Rectangle r) {
         ContextMenuStrip m = new ContextMenuStrip();
         for (int i = 0; i < Dil.Kod.Length; i++) {
@@ -399,7 +467,7 @@ class AyarPenceresi : Form {
     public AyarPenceresi(Rectangle dugme, float dpi, bool acikTema, Action<bool> degisince, Action dilDegisince) {
         degisti = degisince; dilDegisti = dilDegisince; acik = acikTema; k = dpi;
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Cubuk ayarlari"; Font = new Font("Segoe UI", 9.5f);
+        AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Text = "Cubuk ayarlari"; Font = Ekran.Yazi("Segoe UI", 9.5f);
         Func<double, string> yuzde = delegate(double v) { return "%" + v.ToString("0"); }, kat = delegate(double v) { return v.ToString("0.0") + "x"; };
         if (Dil.No != 0) yuzde = delegate(double v) { return v.ToString("0") + "%"; };
         Func<double, string> sn = delegate(double v) { return v.ToString("0.0") + Cubuk.D(" sn", " s"); };
@@ -422,11 +490,12 @@ class AyarPenceresi : Form {
         satirlar[satirlar.Count - 1].BirakincaUygula = true;
         Ekle(2, Cubuk.D("Az pencerede en \u00e7ok geni\u015fleme", "Widest when few windows are open"), 52, delegate { return Ayar.Genisleme; }, delegate(double v) { Ayar.Genisleme = v; }, 1, 3, 0.1, 2, kat, hep);
         Ekle(4, Cubuk.D("Varsay\u0131lana d\u00f6n", "Reset to defaults"), 32, null, null, 0, 0, 0, 0, null, hep);
+        Ekle(7, Cubuk.D("Sürüm", "Version") + " " + Guncelle.Surum, 42, null, null, 0, 0, 0, 0, null, hep); if (Guncelle.Durum == 2 || Guncelle.Durum == 4) Guncelle.Durum = 0;
         Size = new Size(P(360), satirlar[satirlar.Count - 1].Yer.Bottom + P(12)); Yanas(dugme);
         saat.Interval = 40; saat.Tick += delegate {
             bool basili = (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0;
             if (suruk < 0 && basili && !menuAcik && !(YardimAcik && yardim.Bounds.Contains(Cursor.Position)) && !Bounds.Contains(Cursor.Position) && !DugmeYeri.Contains(Cursor.Position)) { Close(); return; }
-            foreach (AyarSatiri s in satirlar) if (s.Tip == 3) Invalidate(s.Yer);
+            foreach (AyarSatiri s in satirlar) if (s.Tip == 3 || (s.Tip == 7 && gorulen != Guncelle.Durum)) Invalidate(s.Yer); gorulen = Guncelle.Durum;
         }; saat.Start();
     }
     Rectangle DugmeYeri;
@@ -453,7 +522,7 @@ class AyarPenceresi : Form {
     protected override void OnMouseUp(MouseEventArgs e) {
         if (suruk < 0) {
             int i = Bul(e.Location); if (i < 0 || e.Button != MouseButtons.Left) return;
-            if (satirlar[i].Tip == 5) DilMenusu(satirlar[i].Yer); else if (satirlar[i].Tip == 6) YardimAcKapat(); return;
+            if (satirlar[i].Tip == 5) DilMenusu(satirlar[i].Yer); else if (satirlar[i].Tip == 6) YardimAcKapat(); else if (satirlar[i].Tip == 7 && GuncelleYeri(satirlar[i].Yer).Contains(e.Location)) { Guncelle.Basla(Cubuk.Ana); Invalidate(); } return;
         }
         AyarSatiri s = satirlar[suruk]; suruk = -1; bool b = s.BirakincaUygula && gecici != s.Al(); s.Ver(gecici); Ayar.Kaydet(); degisti(b); Invalidate();
     }
@@ -469,6 +538,10 @@ class AyarPenceresi : Form {
                 TextRenderer.DrawText(g, s.Ad, baslik, new Rectangle(r.X, P(10), r.Width - P(30), P(26)), yazi, sol); Rectangle c = Soru; bool a = YardimAcik || ustunde == i;
                 using (SolidBrush f = new SolidBrush(a ? mavi : ray)) g.FillEllipse(f, c);
                 TextRenderer.DrawText(g, "?", baslik, c, a || !acik ? Color.White : Color.Black, sol | TextFormatFlags.HorizontalCenter);
+            } else if (s.Tip == 7) {
+                Rectangle c = GuncelleYeri(r); int n = Guncelle.Durum; TextRenderer.DrawText(g, s.Ad, Font, new Rectangle(r.X, c.Y, c.X - r.X, c.Height), soluk, sol);
+                Cizim.Dugme(g, c, ustunde == i ? (acik ? Color.White : Color.FromArgb(82, 84, 90)) : (acik ? Color.FromArgb(232, 232, 237) : Color.FromArgb(60, 61, 66)), k, acik, 6);
+                TextRenderer.DrawText(g, n == 1 ? Cubuk.D("Bakılıyor...", "Checking...") : n == 2 ? Cubuk.D("Son sürüm bu", "Up to date") : n == 3 ? Cubuk.D("İndiriliyor...", "Downloading...") : n == 5 ? Cubuk.D("Kuruluyor...", "Installing...") : n == 4 ? Cubuk.D("Olmadı, sayfayı aç", "Failed, open page") : Cubuk.D("Güncelle", "Update"), Font, c, yazi, sol | TextFormatFlags.HorizontalCenter);
             } else if (s.Tip == 5) {
                 TextRenderer.DrawText(g, s.Ad, Font, r, yazi, sol); Rectangle c = new Rectangle(r.Right - P(130), r.Y + P(3), P(130), P(26));
                 Cizim.Dugme(g, c, ustunde == i ? (acik ? Color.White : Color.FromArgb(82, 84, 90)) : (acik ? Color.FromArgb(232, 232, 237) : Color.FromArgb(60, 61, 66)), k, acik, 6);
@@ -517,7 +590,6 @@ class Cubuk : Form {
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
-    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
 
     public static string D(string tr, string en) { return Dil.Cevir(tr, en); }
@@ -531,8 +603,8 @@ class Cubuk : Form {
     Font[] yazilar, buyukYazilar; float dpi = 1f;
     Font[] YaziYap(params float[] b) { // ayardaki en kucuk yazidan kucugu kullanilmaz; sigmayan adin sonu "..." olur
         float enk = Math.Min((float)Ayar.EnKucuk, (Px(38) - 2 * Px(3) - 1) / (1.78f * dpi)); List<Font> f = new List<Font>(); // en az bir satir dugmeye sigsin
-        foreach (float v in b) { float y = v * (float)Ayar.DugmeBoy / 100; if (y > enk + 0.05f) f.Add(new Font("Segoe UI", y)); }
-        if (f.Count < b.Length) f.Add(new Font("Segoe UI", enk)); return f.ToArray();
+        foreach (float v in b) { float y = v * (float)Ayar.DugmeBoy / 100; if (y > enk + 0.05f) f.Add(Ekran.Yazi("Segoe UI", y)); }
+        if (f.Count < b.Length) f.Add(Ekran.Yazi("Segoe UI", enk)); return f.ToArray();
     }
     void BoyKur() { // dugme boyu ayari: butun olculer ve yazilar birlikte buyur
         olcek = dpi * (float)Ayar.DugmeBoy / 100; olculen.Clear();
@@ -544,13 +616,15 @@ class Cubuk : Form {
     float olcek = 1f;
     string imza = "";
 
+    public static Cubuk Ana; public static bool YeniKuruldu;
     Cubuk() {
+        Ana = this;
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;
         StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
         Text = "Ikinci gorev cubugu"; DoubleBuffered = true;
-        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) dpi = g.DpiX / 96f;
+        Ekran.Degisti(); dpi = Ekran.Olcek; Bounds = new Rectangle(Ekran.Yer.Left, Ekran.Yer.Bottom - 1, Ekran.Yer.Width, 1);
         Ayar.Yukle(); BoyKur();
-        Font = new Font("Segoe UI", 9f);
+        Font = Ekran.Yazi("Segoe UI", 9f);
         ipucu.InitialDelay = 400; ipucu.ShowAlways = true;
         bekle.Tick += delegate { // bir dugmede ayardaki sure (ilk deger 2 sn) kadar beklemek kilidi acar
             bekle.Stop(); Pencere p = liste.Find(delegate(Pencere q) { return q.H == uzerinde; });
@@ -567,7 +641,7 @@ class Cubuk : Form {
     }
     int Px(int v) { return (int)Math.Round(v * olcek); }
 
-    protected override void OnShown(EventArgs e) { base.OnShown(e); Kaydol(); RegisterShellHookWindow(Handle); Yenile(); saat.Start();
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Kaydol(); RegisterShellHookWindow(Handle); Yenile(); saat.Start(); Guncelle.Temizle(); if (YeniKuruldu) Haber(D("Güncellendi: ", "Updated: ") + Guncelle.Surum);
         Thread t = new Thread(RozetOku); t.IsBackground = true; t.SetApartmentState(ApartmentState.MTA); t.Start();
         led.Interval = 60; led.Tick += delegate { // akici gecis; yalniz yanan dugmeler yeniden cizilir
             double an = saatIsigi.Elapsed.TotalSeconds; isikFazi += (an - sonAn) * Ayar.RenkHizi / 3; sonAn = an; // hiz 1: 3 saniyede bir tur
@@ -579,9 +653,22 @@ class Cubuk : Form {
     APPBARDATA Veri() { APPBARDATA d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(typeof(APPBARDATA)); d.hWnd = Handle; d.edge = 3; return d; }
     void Kaydol() { APPBARDATA d = Veri(); d.msg = APPMSG; SHAppBarMessage(0, ref d); kayitli = true; Yerles(); }
     void Cik() { if (!kayitli) return; APPBARDATA d = Veri(); SHAppBarMessage(1, ref d); kayitli = false; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    int deneme; DateTime sonDeneme;
+    // Ekran takildi/cikarildi ya da olcek degisti: her seyi yeni olcekle bastan kur
+    void EkranBak() {
+        if (!kayitli) return;
+        if (Ekran.Degisti()) {
+            dpi = Ekran.Olcek; Kilitle(); if (kutu != null && !kutu.IsDisposed) kutu.Close(); if (ayar != null && !ayar.IsDisposed) ayar.Close();
+            BoyKur(); satir = 1; imza = ""; Cik(); Kaydol(); deneme = 0; sonDeneme = DateTime.Now; return;
+        }
+        RECT w, c; if (deneme >= 5 || (DateTime.Now - sonDeneme).TotalSeconds < 2 || !GetWindowRect(FindWindow("Shell_TrayWnd", null), out w) || !GetWindowRect(Handle, out c)) return;
+        bool binmis = w.B - w.T > 4 && c.L < w.R && w.L < c.R && c.T < w.B && w.T < c.B, yanlis = c.R - c.L != Ekran.Yer.Width || c.B - c.T != Px(38) * satir;
+        if (binmis || yanlis) { deneme++; sonDeneme = DateTime.Now; Cik(); Kaydol(); } else deneme = 0; // Windows cubugu gec yerlesirse
+    }
     void Yerles() {
         if (!kayitli) return;
-        Rectangle b = Screen.PrimaryScreen.Bounds; int h = Px(38) * satir;
+        Rectangle b = Ekran.Yer; int h = Px(38) * satir;
         APPBARDATA d = Veri();
         d.rc.L = b.Left; d.rc.R = b.Right; d.rc.B = b.Bottom; d.rc.T = b.Bottom - h;
         SHAppBarMessage(2, ref d); d.rc.T = d.rc.B - h;
@@ -606,7 +693,7 @@ class Cubuk : Form {
             return; }
         if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } // MA_NOACTIVATE
         base.WndProc(ref m);
-        if (m.Msg == 0x7E) Yerles(); // cozunurluk degisti
+        if (m.Msg == 0x7E || m.Msg == 0x2E0) { EkranBak(); if (kayitli) Yerles(); } // cozunurluk ya da olcek degisti
     }
 
     // --- Bildirim: (1) pencere dikkat istedi, (2) Windows cubugundaki rozet, (3) basliktaki "(3)" sayisi artti ---
@@ -721,6 +808,7 @@ class Cubuk : Form {
     }
 
     void Yenile() {
+        EkranBak();
         if ((uzerinde != IntPtr.Zero || kutuUstunde || ayarUstunde) && !Bounds.Contains(Cursor.Position)) Ayrildi();
         IntPtr on = GetForegroundWindow();
         List<Pencere> yeni = new List<Pencere>();
@@ -848,7 +936,7 @@ class Cubuk : Form {
         Rectangle ky = KutuYeri; // hizli erisim kutusu
         g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         Cizim.Dugme(g, ky, kutuUstunde ? Color.FromArgb(250, 168, 60) : Color.FromArgb(232, 138, 26), olcek, acik, 16);
-        using (Font sf2 = new Font("Segoe UI Symbol", 13f * (float)Ayar.DugmeBoy / 100)) TextRenderer.DrawText(g, "\u26A1", sf2, ky, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        using (Font sf2 = Ekran.Yazi("Segoe UI Symbol", 13f * (float)Ayar.DugmeBoy / 100)) TextRenderer.DrawText(g, "\u26A1", sf2, ky, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         Rectangle ay = AyarYeri; float ince = Px(ayarUstunde ? 3 : 2), uzunluk = Px(ayarUstunde ? 26 : 20);
         using (GraphicsPath yol = Cizim.Yuvarlak(new RectangleF(ay.X + (ay.Width - ince) / 2f, ay.Y + (ay.Height - uzunluk) / 2f, ince, uzunluk), ince / 2))
         using (SolidBrush f = new SolidBrush(ayarUstunde ? Color.FromArgb(40, 150, 255) : Color.FromArgb(135, 135, 140))) g.FillPath(f, yol);
@@ -991,10 +1079,12 @@ class Cubuk : Form {
         }
     }
 
-    [STAThread] static void Main() {
+    [STAThread] static void Main(string[] a) {
         bool ilk; using (Mutex k = new Mutex(true, "IkinciGorevCubugu", out ilk)) {
+            YeniKuruldu = Array.IndexOf(a, "--updated") >= 0; // guncelleme: eskisinin kapanmasini bekle
+            if (!ilk && YeniKuruldu) try { ilk = k.WaitOne(15000); } catch (AbandonedMutexException) { ilk = true; }
             if (!ilk) return;
-            SetProcessDPIAware(); Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+            Ekran.Baslat(); Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new Cubuk());
         }
     }

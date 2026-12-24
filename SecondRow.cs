@@ -20,7 +20,8 @@ using Microsoft.Win32;
 
 class Pencere {
     public IntPtr H; public uint Pid; public string Ad, Kisa = "", Grup, Prog = "", Urun = ""; public int Sayi = -1; public Icon Simge; public DateTime SimgeZamani; public int Sira;
-    public Rectangle Yer; public Font Yazi; public int En;
+    public Rectangle Yer; public Font Yazi; public int En; public int Ekr; // Ekr: hangi ekranda (soldan saga)
+    public bool Ayrac; public int BosSol, BosSag; // ekranlar arasi kirmizi cizgi; bos ekranin yeri genis birakilir
 }
 
 // Ana ekranin gercek yeri ve olcegi. Ekran takilip cikarilinca ya da olcek degisince program calisirken degisir;
@@ -40,6 +41,23 @@ static class Ekran {
         uint x = 96, y; try { if (GetDpiForMonitor(m, 0, out x, out y) != 0) x = 96; } catch { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) x = (uint)g.DpiX; }
         Rectangle r = Rectangle.FromLTRB(b.ekran.L, b.ekran.T, b.ekran.R, b.ekran.B); float o = x / 96f;
         if (r.Width < 1 || (r == Yer && o == Olcek)) return false; Yer = r; Olcek = o; return true;
+    }
+    delegate bool EkranProc(IntPtr m, IntPtr dc, ref RECT r, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr r, EkranProc p, IntPtr l);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+    static readonly List<KeyValuePair<IntPtr, Point>> hepsi = new List<KeyValuePair<IntPtr, Point>>();
+    public static int Sayi { get { return Math.Max(1, hepsi.Count); } }
+    public static void Say() { // ekranlar soldan saga, ayni hizadaysa yukaridan asagi
+        hepsi.Clear(); EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr m, IntPtr dc, ref RECT r, IntPtr l) { hepsi.Add(new KeyValuePair<IntPtr, Point>(m, new Point(r.L, r.T))); return true; }, IntPtr.Zero);
+        hepsi.Sort(delegate(KeyValuePair<IntPtr, Point> a, KeyValuePair<IntPtr, Point> b) { int c = a.Value.X.CompareTo(b.Value.X); return c != 0 ? c : a.Value.Y.CompareTo(b.Value.Y); });
+    }
+    public static int Hangi(IntPtr h) { IntPtr m = MonitorFromWindow(h, 2); int i = hepsi.FindIndex(delegate(KeyValuePair<IntPtr, Point> x) { return x.Key == m; }); return Math.Max(0, i); } // kucultulmusse onceki yeri sayilir
+    public static int Hangi(Point n) { IntPtr m = MonitorFromPoint(n, 2); return Math.Max(0, hepsi.FindIndex(delegate(KeyValuePair<IntPtr, Point> x) { return x.Key == m; })); }
+    public static bool Bilgi(int i, out Rectangle alan, out float olcek) { // calisma alani ve olcek
+        alan = Rectangle.Empty; olcek = 1; if (i < 0 || i >= hepsi.Count) return false;
+        BILGI b = new BILGI(); b.boy = Marshal.SizeOf(typeof(BILGI)); if (!GetMonitorInfo(hepsi[i].Key, ref b)) return false;
+        uint x, y; try { if (GetDpiForMonitor(hepsi[i].Key, 0, out x, out y) == 0) olcek = x / 96f; } catch { }
+        alan = Rectangle.FromLTRB(b.is_.L, b.is_.T, b.is_.R, b.is_.B); return true;
     }
     public static Font Yazi(string ad, float punto) { return new Font(ad, punto * 96 / 72 * Olcek, GraphicsUnit.Pixel); }
 }
@@ -65,6 +83,74 @@ static class Cizim {
             using (Pen k = new Pen(f, 1f)) g.DrawPath(k, p);
         }
         g.SmoothingMode = eski;
+    }
+}
+
+// Pencereyi baska ekrana tasir: ayni goreli yere, ayni gorunen boyda; tam ekransa orada da tam ekran olur
+static class Tasi {
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct YERLESIM { public int boy, bayrak, durum; public Point enk, enb; public RECT normal; }
+    [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref YERLESIM y);
+    [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref YERLESIM y);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int c);
+    static int Orantila(int bas, int boy, int kBas, int kBoy, int hBas, int hBoy, int yeniBoy) {
+        double o = kBoy <= boy ? 0 : Math.Max(0, Math.Min(1, (double)(bas - kBas) / (kBoy - boy))); return hBas + (int)(o * (hBoy - yeniBoy));
+    }
+    static RECT Yeni(RECT r, Rectangle k, float ko, Rectangle h, float ho) {
+        int w = Math.Min(h.Width, (int)((r.R - r.L) * ho / ko)), b = Math.Min(h.Height, (int)((r.B - r.T) * ho / ko)); RECT y = new RECT();
+        y.L = Orantila(r.L, r.R - r.L, k.X, k.Width, h.X, h.Width, w); y.T = Orantila(r.T, r.B - r.T, k.Y, k.Height, h.Y, h.Height, b); y.R = y.L + w; y.B = y.T + b; return y;
+    }
+    public static void Basla(IntPtr p, int kaynak, int hedef, Action<bool> bitti) { // cevap vermeyen pencere cubugu bekletmesin diye arkada
+        Rectangle k, h; float ko, ho; if (!Ekran.Bilgi(kaynak, out k, out ko) || !Ekran.Bilgi(hedef, out h, out ho)) { bitti(false); return; }
+        ThreadPool.QueueUserWorkItem(delegate {
+            YERLESIM y = new YERLESIM(); y.boy = Marshal.SizeOf(typeof(YERLESIM)); bool ok = GetWindowPlacement(p, ref y);
+            if (ok && (y.durum == 2 || y.durum == 3)) { // kucultulmus ya da tam ekran: once asil yeri tasinir
+                bool tam = y.durum == 3 || (y.bayrak & 2) != 0; y.normal = Yeni(y.normal, k, ko, h, ho); y.durum = 1; y.bayrak = 4;
+                ok = SetWindowPlacement(p, ref y); Thread.Sleep(150); if (tam) ShowWindowAsync(p, 3);
+            } else if (ok) {
+                RECT r; ok = GetWindowRect(p, out r); r = Yeni(r, k, ko, h, ho);
+                for (int i = 0; ok && i < 2; i++) { ok = SetWindowPos(p, IntPtr.Zero, r.L, r.T, r.R - r.L, r.B - r.T, 0x4014); Thread.Sleep(150); } // ikincisi: program yeni olcege gore boyunu degistirdiyse duzeltir
+            }
+            Thread.Sleep(250); bitti(ok && Ekran.Hangi(p) == hedef);
+        });
+    }
+}
+
+// Surukleme sirasinda cubuktan kalkip imlecle gelen dugme (saydam pencere); birakilinca ucar ya da sonup kaybolur
+class SurukDugmesi : Form {
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct KARISIM { public byte islem, bayrak, alfa, bicim; }
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr ekran, ref Point yer, ref Size boy, IntPtr kaynak, ref Point bas, int renk, ref KARISIM k, int f);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    Bitmap resim; Point yer; public Point Konum { get { return yer; } } System.Windows.Forms.Timer saat;
+    public SurukDugmesi() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; Text = "Suruklenen dugme"; Bounds = new Rectangle(0, 0, 1, 1); }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x8 | 0x20 | 0x80000; return c; } } // imlece engel olmaz
+    protected override void OnFormClosed(FormClosedEventArgs e) { if (saat != null) saat.Dispose(); if (resim != null) resim.Dispose(); resim = null; base.OnFormClosed(e); }
+    public void Goster(Bitmap b, Point p) { if (resim != null) resim.Dispose(); resim = b; yer = p; Bas(b, p, 255); if (!Visible) { Show(); Bas(b, p, 255); } }
+    void Bas(Bitmap b, Point p, byte alfa) {
+        IntPtr e = GetDC(IntPtr.Zero), m = CreateCompatibleDC(e), hb = b.GetHbitmap(Color.FromArgb(0)), eski = SelectObject(m, hb);
+        Size s = b.Size; Point sifir = Point.Empty; KARISIM k = new KARISIM(); k.alfa = alfa; k.bicim = 1; UpdateLayeredWindow(Handle, e, ref p, ref s, m, ref sifir, 0, ref k, 2);
+        SelectObject(m, eski); DeleteObject(hb); DeleteDC(m); ReleaseDC(IntPtr.Zero, e);
+    }
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
+    public void UsteAl() { SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+    public void Uc(Point hedef, float olcekSon, int alfaSon, int ms) { // hedefe kayar, kuculur, soner, kapanir
+        if (resim == null) { Close(); return; } Point ilk = yer; Stopwatch w = Stopwatch.StartNew(); saat = new System.Windows.Forms.Timer(); saat.Interval = 15;
+        saat.Tick += delegate {
+            double o = Math.Min(1, w.ElapsedMilliseconds / (double)ms); if (o >= 1 || resim == null) { Close(); return; } o = o * (2 - o);
+            float k = (float)(1 + (olcekSon - 1) * o); int en = Math.Max(1, (int)(resim.Width * k)), boy = Math.Max(1, (int)(resim.Height * k));
+            using (Bitmap b = new Bitmap(en, boy, System.Drawing.Imaging.PixelFormat.Format32bppPArgb)) {
+                using (Graphics g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.DrawImage(resim, 0, 0, en, boy); }
+                Bas(b, new Point((int)(ilk.X + (hedef.X - ilk.X) * o) + (resim.Width - en) / 2, (int)(ilk.Y + (hedef.Y - ilk.Y) * o) + (resim.Height - boy) / 2), (byte)(255 + (alfaSon - 255) * o));
+            }
+        }; saat.Start();
     }
 }
 
@@ -268,6 +354,8 @@ static class Dil {
         { "Installing...", new string[] { "Installation...", "Instalando...", "Wird installiert...", "Installazione...", "A instalar...", "Installerer..." } },
         { "Failed, open page", new string[] { "Échec, ouvrir la page", "Error, abrir página", "Fehler, Seite öffnen", "Errore, apri pagina", "Falhou, abrir página", "Fejl, åbn siden" } },
         { "Updated: ", new string[] { "Mis à jour : ", "Actualizado: ", "Aktualisiert: ", "Aggiornato: ", "Atualizado: ", "Opdateret: " } },
+        { "Group by screen", new string[] { "Grouper par écran", "Agrupar por pantalla", "Nach Bildschirm gruppieren", "Raggruppa per schermo", "Agrupar por ecrã", "Gruppér efter skærm" } },
+        { "Could not move: ", new string[] { "Déplacement impossible : ", "No se pudo mover: ", "Verschieben nicht möglich: ", "Impossibile spostare: ", "Não foi possível mover: ", "Kunne ikke flyttes: " } },
         { "Reset to defaults", new string[] { "Valeurs par défaut", "Restablecer valores", "Auf Standard zurücksetzen", "Ripristina predefiniti", "Repor predefinições", "Gendan standard" } },
         { "Choose a program or file to add", new string[] { "Choisissez un programme ou un fichier à ajouter", "Elige un programa o archivo para añadir", "Programm oder Datei zum Hinzufügen wählen", "Scegli un programma o file da aggiungere", "Escolha um programa ou ficheiro a adicionar", "Vælg et program eller en fil, der skal tilføjes" } },
         { "All files", new string[] { "Tous les fichiers", "Todos los archivos", "Alle Dateien", "Tutti i file", "Todos os ficheiros", "Alle filer" } },
@@ -284,43 +372,43 @@ static class Dil {
         { "Quick guide", new string[] { "Guide rapide", "Guía rápida", "Kurzanleitung", "Guida rapida", "Guia rápido", "Kort vejledning" } },
     };
     public static readonly string[][] Kilavuz = { // baslik, metin; {0} = onizleme bekleme suresi
-        new string[] { "Pencereler", "Her açık pencere kendi adıyla bir düğmedir. Tıkla, pencere gelir; bir daha tıkla, küçülür. Kapatmak için sağ tıkla.",
-            "Çizgiler", "Mavi: seçili pencere. Açık mavi: hiçbiri seçili değilken en üstte görünen pencere. Akan renkler: yeni bildirim.",
+        new string[] { "Pencereler", "Her açık pencere kendi adıyla bir düğmedir. Tıkla, pencere gelir; bir daha tıkla, küçülür. Kapatmak için sağ tıkla. Başka ekrana taşımak için düğmesini o ekranın bölümüne, kapatmak için yukarıda çıkan çarpılı yuvarlağa sürükle.",
+            "Çizgiler", "Mavi: seçili pencere. Açık mavi: hiçbiri seçili değilken en üstte görünen pencere. Akan renkler: yeni bildirim. Bordo dik çizgi: ekranlarını soldan sağa ayırır.",
             "Önizleme", "Bir düğmenin üstünde {0} bekle, büyük önizleme açılır. Sonra öbür düğmelerde beklemeden açılır. Herhangi bir yere tıklayınca süre baştan başlar.",
             "Turuncu kutu", "Kısayolların burada durur. + ile ekle. Kısayola sağ tıklayıp kutudan çıkar; asıl dosya silinmez.",
             "Ayarlar", "En sağdaki ince çizgiye tıkla. Değişiklikler kendiliğinden kaydedilir. Güncelle düğmesi son sürümü kurar. Çubuğu kapatmak için boş bir yerine sağ tıkla." },
-        new string[] { "Windows", "Every open window has its own button with its name. Click to bring it up, click again to minimise it. Right-click to close it.",
-            "Lines", "Blue: the selected window. Light blue: the topmost visible window when none is selected. Flowing colours: a new notification.",
+        new string[] { "Windows", "Every open window has its own button with its name. Click to bring it up, click again to minimise it. Right-click to close it. Drag its button to another screen's section to move it there, or into the ✕ circle above to close it.",
+            "Lines", "Blue: the selected window. Light blue: the topmost visible window when none is selected. Flowing colours: a new notification. Dark red vertical line: separates your screens, left to right.",
             "Preview", "Rest on a button for {0} to open a large preview. After that, other buttons open theirs at once. Any click starts the delay again.",
             "Orange box", "Your shortcuts. Add one with +. Right-click a shortcut to remove it; the original file is not deleted.",
             "Settings", "Click the thin line at the far right. Changes are saved automatically. Update installs the latest version. To exit, right-click an empty part of the bar." },
-        new string[] { "Fenêtres", "Chaque fenêtre ouverte a son bouton, avec son nom. Cliquez pour l'afficher, cliquez encore pour la réduire. Clic droit pour la fermer.",
-            "Lignes", "Bleu : la fenêtre sélectionnée. Bleu clair : la fenêtre visible au premier plan si aucune n'est sélectionnée. Couleurs mouvantes : nouvelle notification.",
+        new string[] { "Fenêtres", "Chaque fenêtre ouverte a son bouton, avec son nom. Cliquez pour l'afficher, cliquez encore pour la réduire. Clic droit pour la fermer. Glissez son bouton vers la section d'un autre écran pour l'y déplacer, ou dans le cercle ✕ au-dessus pour la fermer.",
+            "Lignes", "Bleu : la fenêtre sélectionnée. Bleu clair : la fenêtre visible au premier plan si aucune n'est sélectionnée. Couleurs mouvantes : nouvelle notification. Trait vertical rouge foncé : sépare vos écrans, de gauche à droite.",
             "Aperçu", "Restez {0} sur un bouton pour ouvrir un grand aperçu. Ensuite, les autres s'ouvrent aussitôt. Tout clic relance le délai.",
             "Boîte orange", "Vos raccourcis. Ajoutez-en avec +. Clic droit sur un raccourci pour le retirer ; le fichier d'origine n'est pas supprimé.",
             "Paramètres", "Cliquez sur la fine ligne tout à droite. Les changements sont enregistrés automatiquement. Mettre à jour installe la dernière version. Pour quitter, clic droit sur une zone vide de la barre." },
-        new string[] { "Ventanas", "Cada ventana abierta tiene su botón con su nombre. Haz clic para mostrarla y otra vez para minimizarla. Clic derecho para cerrarla.",
-            "Líneas", "Azul: la ventana seleccionada. Azul claro: la ventana visible en primer plano si no hay ninguna seleccionada. Colores en movimiento: nueva notificación.",
+        new string[] { "Ventanas", "Cada ventana abierta tiene su botón con su nombre. Haz clic para mostrarla y otra vez para minimizarla. Clic derecho para cerrarla. Arrastra su botón a la sección de otra pantalla para moverla allí, o al círculo ✕ de arriba para cerrarla.",
+            "Líneas", "Azul: la ventana seleccionada. Azul claro: la ventana visible en primer plano si no hay ninguna seleccionada. Colores en movimiento: nueva notificación. Línea vertical rojo oscuro: separa tus pantallas, de izquierda a derecha.",
             "Vista previa", "Quédate {0} sobre un botón para abrir una vista previa grande. Después, las demás se abren al instante. Cualquier clic reinicia la espera.",
             "Caja naranja", "Tus accesos directos. Añade con +. Clic derecho en uno para quitarlo; el archivo original no se borra.",
             "Ajustes", "Haz clic en la línea fina del extremo derecho. Los cambios se guardan solos. Actualizar instala la última versión. Para salir, clic derecho en una zona vacía de la barra." },
-        new string[] { "Fenster", "Jedes offene Fenster hat eine Schaltfläche mit seinem Namen. Klicken holt es nach vorn, erneutes Klicken minimiert es. Rechtsklick zum Schließen.",
-            "Linien", "Blau: das ausgewählte Fenster. Hellblau: das oberste sichtbare Fenster, wenn keines ausgewählt ist. Fließende Farben: neue Benachrichtigung.",
+        new string[] { "Fenster", "Jedes offene Fenster hat eine Schaltfläche mit seinem Namen. Klicken holt es nach vorn, erneutes Klicken minimiert es. Rechtsklick zum Schließen. Schaltfläche in den Bereich eines anderen Bildschirms ziehen, um es dorthin zu verschieben, oder in den ✕-Kreis darüber, um es zu schließen.",
+            "Linien", "Blau: das ausgewählte Fenster. Hellblau: das oberste sichtbare Fenster, wenn keines ausgewählt ist. Fließende Farben: neue Benachrichtigung. Dunkelrote senkrechte Linie: trennt Ihre Bildschirme, von links nach rechts.",
             "Vorschau", "{0} auf einer Schaltfläche verweilen, dann öffnet sich eine große Vorschau. Danach öffnen sich die anderen sofort. Jeder Klick startet die Wartezeit neu.",
             "Orange Box", "Ihre Verknüpfungen. Mit + hinzufügen. Rechtsklick auf eine Verknüpfung entfernt sie; die Originaldatei bleibt erhalten.",
             "Einstellungen", "Auf die dünne Linie ganz rechts klicken. Änderungen werden automatisch gespeichert. Aktualisieren installiert die neueste Version. Zum Beenden Rechtsklick auf eine leere Stelle der Leiste." },
-        new string[] { "Finestre", "Ogni finestra aperta ha un pulsante con il suo nome. Fai clic per mostrarla, ancora clic per ridurla. Clic destro per chiuderla.",
-            "Linee", "Blu: la finestra selezionata. Azzurro: la finestra visibile in primo piano se nessuna è selezionata. Colori in movimento: nuova notifica.",
+        new string[] { "Finestre", "Ogni finestra aperta ha un pulsante con il suo nome. Fai clic per mostrarla, ancora clic per ridurla. Clic destro per chiuderla. Trascina il pulsante nella sezione di un altro schermo per spostarla lì, o nel cerchio ✕ in alto per chiuderla.",
+            "Linee", "Blu: la finestra selezionata. Azzurro: la finestra visibile in primo piano se nessuna è selezionata. Colori in movimento: nuova notifica. Linea verticale rosso scuro: separa i tuoi schermi, da sinistra a destra.",
             "Anteprima", "Resta {0} su un pulsante per aprire una grande anteprima. Poi le altre si aprono subito. Qualsiasi clic fa ripartire l'attesa.",
             "Riquadro arancione", "I tuoi collegamenti. Aggiungi con +. Clic destro su un collegamento per rimuoverlo; il file originale non viene eliminato.",
             "Impostazioni", "Fai clic sulla linea sottile all'estrema destra. Le modifiche si salvano da sole. Aggiorna installa l'ultima versione. Per uscire, clic destro su un punto vuoto della barra." },
-        new string[] { "Janelas", "Cada janela aberta tem um botão com o seu nome. Clique para a mostrar e clique de novo para a minimizar. Clique direito para a fechar.",
-            "Linhas", "Azul: a janela selecionada. Azul-claro: a janela visível em primeiro plano quando nenhuma está selecionada. Cores em movimento: nova notificação.",
+        new string[] { "Janelas", "Cada janela aberta tem um botão com o seu nome. Clique para a mostrar e clique de novo para a minimizar. Clique direito para a fechar. Arraste o botão para a secção de outro ecrã para a mover para lá, ou para o círculo ✕ acima para a fechar.",
+            "Linhas", "Azul: a janela selecionada. Azul-claro: a janela visível em primeiro plano quando nenhuma está selecionada. Cores em movimento: nova notificação. Linha vertical vermelho-escura: separa os seus ecrãs, da esquerda para a direita.",
             "Pré-visualização", "Fique {0} sobre um botão para abrir uma pré-visualização grande. Depois, as outras abrem de imediato. Qualquer clique reinicia a espera.",
             "Caixa laranja", "Os seus atalhos. Adicione com +. Clique direito num atalho para o remover; o ficheiro original não é apagado.",
             "Definições", "Clique na linha fina à direita. As alterações são guardadas automaticamente. Atualizar instala a versão mais recente. Para sair, clique direito numa zona vazia da barra." },
-        new string[] { "Vinduer", "Hvert åbent vindue har sin egen knap med navn. Klik for at vise det, klik igen for at minimere det. Højreklik for at lukke det.",
-            "Linjer", "Blå: det valgte vindue. Lyseblå: det øverste synlige vindue, når intet er valgt. Farver i bevægelse: ny notifikation.",
+        new string[] { "Vinduer", "Hvert åbent vindue har sin egen knap med navn. Klik for at vise det, klik igen for at minimere det. Højreklik for at lukke det. Træk knappen til en anden skærms sektion for at flytte det dertil, eller til ✕-cirklen ovenover for at lukke det.",
+            "Linjer", "Blå: det valgte vindue. Lyseblå: det øverste synlige vindue, når intet er valgt. Farver i bevægelse: ny notifikation. Mørkerød lodret linje: adskiller dine skærme, fra venstre mod højre.",
             "Forhåndsvisning", "Hold musen {0} over en knap for at åbne en stor forhåndsvisning. Derefter åbner de andre med det samme. Ethvert klik starter ventetiden forfra.",
             "Orange boks", "Dine genveje. Tilføj med +. Højreklik på en genvej for at fjerne den; den oprindelige fil slettes ikke.",
             "Indstillinger", "Klik på den tynde linje længst til højre. Ændringer gemmes automatisk. Opdater installerer den nyeste version. Afslut ved at højreklikke på et tomt sted på linjen." },
@@ -367,7 +455,7 @@ class YardimPenceresi : Form {
 
 // Guncelleme: yalniz dugmeye basilinca GitHub'a baglanir; son surumu indirir, SHA-256 ozetini dogrular, exe'yi degistirip yeniden acar
 static class Guncelle {
-    public const string Surum = "1.2.2", Sayfa = "https://github.com/gorukmezadm-hub/taskbar-second-row/releases/latest";
+    public const string Surum = "1.3.0", Sayfa = "https://github.com/gorukmezadm-hub/taskbar-second-row/releases/latest";
     static string Api = "https://api.github.com/repos/gorukmezadm-hub/taskbar-second-row/releases/latest", Kok = "https://github.com/gorukmezadm-hub/taskbar-second-row/releases/download/";
     public static volatile int Durum; // 0 bos, 1 bakiliyor, 2 guncel, 3 indiriliyor, 4 olmadi, 5 kuruluyor (virus taramasi yuzunden 5-15 sn surebilir)
     public static void Basla(Form ana) {
@@ -402,10 +490,10 @@ static class Guncelle {
 
 // Ayarlar: programin yanindaki settings.ini dosyasinda durur
 static class Ayar {
-    public static string Dili = ""; public static bool OnizAcik, IsikAcik; public static double Bekleme, OnizBoy, RenkHizi, DugmeBoy, Genisleme, EnKucuk;
+    public static string Dili = ""; public static bool OnizAcik, IsikAcik, EkranAyir; public static double Bekleme, OnizBoy, RenkHizi, DugmeBoy, Genisleme, EnKucuk;
     static string Dosya { get { return System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini"); } }
     static Ayar() { Varsayilan(); }
-    public static void Varsayilan() { OnizAcik = IsikAcik = true; Bekleme = 2; OnizBoy = 100; RenkHizi = 1; DugmeBoy = 90; Genisleme = 2; EnKucuk = 7; }
+    public static void Varsayilan() { OnizAcik = IsikAcik = EkranAyir = true; Bekleme = 2; OnizBoy = 100; RenkHizi = 1; DugmeBoy = 90; Genisleme = 2; EnKucuk = 7; }
     static double Oku(string s, double az, double cok, double ilk) {
         double v; return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) && v >= az && v <= cok ? v : ilk;
     }
@@ -414,7 +502,7 @@ static class Ayar {
             if (!System.IO.File.Exists(Dosya)) return;
             foreach (string s in System.IO.File.ReadAllLines(Dosya)) {
                 int i = s.IndexOf('='); if (i < 1) continue; string a = s.Substring(0, i).Trim(), v = s.Substring(i + 1).Trim();
-                if (a == "language") Dili = v; else if (a == "preview") OnizAcik = v != "0"; else if (a == "light") IsikAcik = v != "0";
+                if (a == "language") Dili = v; else if (a == "preview") OnizAcik = v != "0"; else if (a == "group_by_screen") EkranAyir = v != "0"; else if (a == "light") IsikAcik = v != "0";
                 else if (a == "preview_delay") Bekleme = Oku(v, 0.5, 5, 2); else if (a == "preview_size") OnizBoy = Oku(v, 40, 150, 100);
                 else if (a == "light_speed") RenkHizi = Oku(v, 0.2, 3, 1); else if (a == "button_size") DugmeBoy = Oku(v, 50, 140, 90);
                 else if (a == "min_font") EnKucuk = Oku(v, 5, 9, 7);
@@ -425,8 +513,8 @@ static class Ayar {
     public static void Kaydet() {
         try {
             System.IO.File.WriteAllText(Dosya, string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "language={7}\r\npreview={0}\r\npreview_delay={1}\r\npreview_size={2}\r\nlight={3}\r\nlight_speed={4}\r\nbutton_size={5}\r\nmax_width={6}\r\nmin_font={8}\r\n",
-                OnizAcik ? 1 : 0, Bekleme, OnizBoy, IsikAcik ? 1 : 0, RenkHizi, DugmeBoy, Genisleme, Dili, EnKucuk));
+                "language={7}\r\npreview={0}\r\npreview_delay={1}\r\npreview_size={2}\r\nlight={3}\r\nlight_speed={4}\r\nbutton_size={5}\r\nmax_width={6}\r\nmin_font={8}\r\ngroup_by_screen={9}\r\n",
+                OnizAcik ? 1 : 0, Bekleme, OnizBoy, IsikAcik ? 1 : 0, RenkHizi, DugmeBoy, Genisleme, Dili, EnKucuk, EkranAyir ? 1 : 0));
         } catch { }
     }
 }
@@ -484,6 +572,7 @@ class AyarPenceresi : Form {
         Ekle(2, Cubuk.D("Renk h\u0131z\u0131", "Colour speed"), 42, delegate { return Ayar.RenkHizi; }, delegate(double v) { Ayar.RenkHizi = v; }, 0.2, 3, 0.1, 1, kat, isikVar);
         Ekle(3, "", 18, null, null, 0, 0, 0, 0, null, isikVar);
         Ekle(0, Cubuk.D("D\u00fc\u011fmeler", "Buttons"), 26, null, null, 0, 0, 0, 0, null, hep);
+        Ekle(1, Cubuk.D("Ekranlara göre ayır", "Group by screen"), 32, delegate { return Ayar.EkranAyir ? 1 : 0; }, delegate(double v) { Ayar.EkranAyir = v > 0; }, 0, 1, 1, 1, null, hep);
         Ekle(2, Cubuk.D("D\u00fc\u011fme boyutu", "Button size"), 46, delegate { return Ayar.DugmeBoy; }, delegate(double v) { Ayar.DugmeBoy = v; }, 50, 140, 5, 90, yuzde, hep);
         satirlar[satirlar.Count - 1].BirakincaUygula = true;
         Ekle(2, Cubuk.D("En küçük yazı", "Smallest text"), 46, delegate { return Ayar.EnKucuk; }, delegate(double v) { Ayar.EnKucuk = v; }, 5, 9, 0.5, 7, delegate(double v) { return v.ToString("0.0") + Cubuk.D(" punto", " pt"); }, hep);
@@ -808,10 +897,10 @@ class Cubuk : Form {
     }
 
     void Yenile() {
-        EkranBak();
+        EkranBak(); if (surukleniyor && (GetAsyncKeyState(0x1B) != 0 || (GetAsyncKeyState(1) >= 0 && GetAsyncKeyState(2) >= 0))) Birak(); // Esc ya da kacirilan birakma
         if ((uzerinde != IntPtr.Zero || kutuUstunde || ayarUstunde) && !Bounds.Contains(Cursor.Position)) Ayrildi();
         IntPtr on = GetForegroundWindow();
-        List<Pencere> yeni = new List<Pencere>();
+        List<Pencere> yeni = new List<Pencere>(); if (Ayar.EkranAyir) Ekran.Say();
         HashSet<IntPtr> var = new HashSet<IntPtr>();
         EnumWindows(delegate(IntPtr h, IntPtr l) {
             if (!Uygun(h)) return true;
@@ -821,7 +910,7 @@ class Cubuk : Form {
                 p = new Pencere(); p.H = h; p.Sira = ++sayac; GetWindowThreadProcessId(h, out p.Pid); p.Prog = GrupAl(p.Pid); p.Urun = UrunAl(p.Pid); p.Grup = p.Prog == "olk" ? "outlook" : p.Prog; bilinen[h] = p;
             }
             if (p.Simge == null && (DateTime.Now - p.SimgeZamani).TotalSeconds > 10) { p.SimgeZamani = DateTime.Now; p.Simge = SimgeAl(h, p.Pid); }
-            if (p.Ad != ad) { p.Ad = ad; p.Kisa = Kisa(ad, p.Urun); } yeni.Add(p); var.Add(h);
+            if (p.Ad != ad) { p.Ad = ad; p.Kisa = Kisa(ad, p.Urun); } p.Ekr = Ayar.EkranAyir ? Ekran.Hangi(h) : 0; yeni.Add(p); var.Add(h);
             return true;
         }, IntPtr.Zero);
         IntPtr enUst = IntPtr.Zero; bool secili = false; // liste bu anda ustten alta sirali
@@ -833,12 +922,12 @@ class Cubuk : Form {
         // ayni programin pencereleri yan yana, acilis sirasiyla
         Dictionary<string, int> ilk = new Dictionary<string, int>();
         foreach (Pencere p in yeni) { int s; if (!ilk.TryGetValue(p.Grup, out s) || p.Sira < s) ilk[p.Grup] = p.Sira; }
-        yeni.Sort(delegate(Pencere a, Pencere b) { int c = ilk[a.Grup].CompareTo(ilk[b.Grup]); if (c == 0) c = a.Pid.CompareTo(b.Pid); return c != 0 ? c : a.Sira.CompareTo(b.Sira); });
+        yeni.Sort(delegate(Pencere a, Pencere b) { if (a.Ekr != b.Ekr) return a.Ekr.CompareTo(b.Ekr); int c = ilk[a.Grup].CompareTo(ilk[b.Grup]); if (c == 0) c = a.Pid.CompareTo(b.Pid); return c != 0 ? c : a.Sira.CompareTo(b.Sira); });
 
         if (on != Handle) aktif = on;
         BildirimBak(yeni);
-        StringBuilder im = new StringBuilder(); im.Append(aktif).Append(gorunen);
-        foreach (Pencere p in yeni) im.Append('|').Append(p.H).Append(p.Ad).Append(p.Simge != null).Append(IsIconic(p.H));
+        StringBuilder im = new StringBuilder(); im.Append(aktif).Append(gorunen).Append('e').Append(EkranSayisi);
+        foreach (Pencere p in yeni) im.Append('|').Append(p.H).Append(p.Ad).Append(p.Simge != null).Append(IsIconic(p.H)).Append(p.Ekr);
         if (im.ToString() == imza) return;
         imza = im.ToString();
         liste.Clear(); liste.AddRange(yeni);
@@ -847,6 +936,18 @@ class Cubuk : Form {
         if (gerek != satir) { satir = gerek; Yerles(); } else Invalidate();
     }
 
+    static int EkranSayisi { get { return Ayar.EkranAyir ? Ekran.Sayi : 1; } }
+    readonly List<Pencere> dizi = new List<Pencere>(); // cubuktaki sira: pencereler ve ekran ayraclari
+    int CizgiEni { get { return Math.Max(2, (int)Math.Round(1.8 * dpi)); } } // yaklasik yarim mm
+    void Dizile() {
+        dizi.Clear(); int e = 0, n = EkranSayisi, genis = Px(22); Pencere son = null;
+        for (int i = 0; i <= liste.Count; i++) {
+            int hedef = i < liste.Count ? Math.Min(liste[i].Ekr, n - 1) : n - 1;
+            for (; e < hedef; e++) { son = new Pencere(); son.Ayrac = true; son.BosSol = dizi.Count == 0 || dizi[dizi.Count - 1].Ayrac ? genis : Px(4); son.BosSag = Px(4); dizi.Add(son); }
+            if (i < liste.Count) dizi.Add(liste[i]);
+        }
+        if (dizi.Count > 0 && dizi[dizi.Count - 1].Ayrac) son.BosSag = genis;
+    }
     static StringFormat Bicim() {
         StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center;
         sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.LineLimit; return sf;
@@ -882,12 +983,13 @@ class Cubuk : Form {
     // Az pencere: 2 kat genislik. Cubugun %80'i dolunca genislik kademeli duser, doluluk %80'den %100'e cikar; %100'de normal boy.
     void Genislet(bool rahat, Graphics g, StringFormat sf, int yuk, int bos) {
         if (liste.Count == 0) return;
-        double normal = 0; foreach (Pencere p in liste) normal += p.Yer.Width;
-        double alan = Width - Px(42) - bos - liste.Count * bos, oran = normal / alan;
+        double normal = 0; int ayrac = 0; foreach (Pencere p in dizi) if (p.Ayrac) ayrac += p.Yer.Width; else normal += p.Yer.Width;
+        double alan = Width - Px(42) - bos - dizi.Count * bos - ayrac, oran = normal / alan;
         double enk = Ayar.Genisleme, esik = 0.8 / enk; // enk: az pencerede en cok kac kat
         double kat = !rahat ? Math.Max(1, 1 / oran) : oran >= 1 ? 1 : oran <= esik ? enk : (0.8 + 0.2 * (oran - esik) / (1 - esik)) / oran;
         int x = bos;
-        foreach (Pencere p in liste) {
+        foreach (Pencere p in dizi) {
+            if (p.Ayrac) { p.Yer = new Rectangle(x, p.Yer.Y, p.Yer.Width, p.Yer.Height); x += p.Yer.Width + bos; continue; }
             int w = Math.Max(p.Yer.Width, (int)(p.Yer.Width * kat));
             p.En += w - p.Yer.Width; p.Yer = new Rectangle(x, p.Yer.Y, w, p.Yer.Height); x += w + bos;
             string ad = p.Kisa; // yer acilinca yazi da buyusun
@@ -901,14 +1003,14 @@ class Cubuk : Form {
     }
 
     int Hesapla() { // dugmeleri yerlestirir, gereken satir sayisini verir
-        int bos = Px(3), h = Px(38), son = 1;
+        int bos = Px(3), h = Px(38), son = 1; Dizile();
         using (Graphics g = CreateGraphics()) using (StringFormat sf = Bicim()) {
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             foreach (int en in new int[] { 74, 64, 54, 74 }) { // sigmazsa daralt; o da yetmezse alt siraya gec
                 int x = bos; son = 1;
-                foreach (Pencere p in liste) {
-                    Olc(g, sf, p, Px(en), h - 2 * bos);
-                    int w = SolBosluk + p.En + Px(3);
+                foreach (Pencere p in dizi) {
+                    if (!p.Ayrac) Olc(g, sf, p, Px(en), h - 2 * bos);
+                    int w = p.Ayrac ? p.BosSol + CizgiEni + p.BosSag : SolBosluk + p.En + Px(3);
                     if (x + w > Width - Px(42) && x > bos) { x = bos; son++; }
                     p.Yer = new Rectangle(x, (son - 1) * h + bos, w, h - 2 * bos);
                     x += w + bos;
@@ -917,11 +1019,11 @@ class Cubuk : Form {
                 if (son == 1 || (en == 54 && son > 2)) break; // cok kalabaliksa dar kalsin
             }
         }
-        for (int i = 0; i < liste.Count; ) { // her sirayi ekranin ortasina al, sagdaki kutuya binmesin
-            int j = i; while (j + 1 < liste.Count && liste[j + 1].Yer.Y == liste[i].Yer.Y) j++;
-            int uzun = liste[j].Yer.Right - liste[i].Yer.X;
-            int kay = Math.Max(bos, Math.Min((Width - uzun) / 2, Width - Px(42) - uzun)) - liste[i].Yer.X;
-            for (; i <= j; i++) liste[i].Yer.Offset(kay, 0);
+        for (int i = 0; i < dizi.Count; ) { // her sirayi ekranin ortasina al, sagdaki kutuya binmesin
+            int j = i; while (j + 1 < dizi.Count && dizi[j + 1].Yer.Y == dizi[i].Yer.Y) j++;
+            int uzun = dizi[j].Yer.Right - dizi[i].Yer.X;
+            int kay = Math.Max(bos, Math.Min((Width - uzun) / 2, Width - Px(42) - uzun)) - dizi[i].Yer.X;
+            for (; i <= j; i++) dizi[i].Yer.Offset(kay, 0);
         }
         return Math.Min(son, 8);
     }
@@ -940,8 +1042,10 @@ class Cubuk : Form {
         Rectangle ay = AyarYeri; float ince = Px(ayarUstunde ? 3 : 2), uzunluk = Px(ayarUstunde ? 26 : 20);
         using (GraphicsPath yol = Cizim.Yuvarlak(new RectangleF(ay.X + (ay.Width - ince) / 2f, ay.Y + (ay.Height - uzunluk) / 2f, ince, uzunluk), ince / 2))
         using (SolidBrush f = new SolidBrush(ayarUstunde ? Color.FromArgb(40, 150, 255) : Color.FromArgb(135, 135, 140))) g.FillPath(f, yol);
+        foreach (Pencere p in dizi) if (p.Ayrac) using (SolidBrush f = new SolidBrush(Color.FromArgb(150, 38, 56))) g.FillRectangle(f, p.Yer.X + p.BosSol, p.Yer.Y - Px(3), CizgiEni, Px(38)); // ekran siniri
         foreach (Pencere p in liste) {
             bool a = p.H == aktif && !IsIconic(p.H), gr = p.H == gorunen, u = p.H == uzerinde;
+            if (surukleniyor && p.H == tutulan) { using (GraphicsPath y = Cizim.Yuvarlak(p.Yer, 7 * olcek)) using (Pen k = new Pen(Color.FromArgb(90, 128, 128, 135), 1)) g.DrawPath(k, y); continue; } // yerinden kalkti
             Color z = acik ? (a ? Color.FromArgb(252, 252, 255) : u ? Color.FromArgb(246, 246, 250) : Color.FromArgb(232, 232, 237))
                            : (a ? Color.FromArgb(82, 84, 90) : u ? Color.FromArgb(70, 71, 76) : Color.FromArgb(52, 53, 57));
             Cizim.Dugme(g, p.Yer, z, olcek, acik, acik ? 5 : 9);
@@ -954,6 +1058,7 @@ class Cubuk : Form {
             }
             if (Ayar.IsikAcik && yanan.Contains(p.H)) AltCizgi(g, p.Yer, true);
         }
+        if (surukleniyor) SurukCiz(g);
     }
 
     // Simge zaten programi gosteriyor; adin sonundaki program adini at, dosya adina yer kalsin
@@ -1032,7 +1137,78 @@ class Cubuk : Form {
     }
 
     Pencere Bul(Point n) { foreach (Pencere p in liste) if (p.Yer.Contains(n)) return p; return null; }
+    // Dugmeyi surukleyip baska ekranin bolumune birakmak: pencere o ekrana gecer
+    IntPtr tutulan; Point tutusYeri, surukYeri; bool surukleniyor, uzak; int hedefEkran; // hedefEkran: -1 vazgec, -2 kapat
+    SurukDugmesi havada; Point tutusFarki; // tutusFarki: dugmenin neresinden tutuldu
+    // Kapatma hedefi: surukleme baslayinca dugmenin yukarisinda cikan carpili yuvarlak; yalniz icine birakilirsa kapanir
+    SurukDugmesi hedefPencere; Point hedefOrta; bool hedefIcinde;
+    void HedefCiz(bool icinde) {
+        int c = Px(icinde ? 80 : 64), b = c + Px(24); Bitmap r = new Bitmap(b, b, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using (Graphics g = Graphics.FromImage(r)) {
+            g.SmoothingMode = SmoothingMode.AntiAlias; float o = (b - c) / 2f, m = b / 2f, u = c * 0.17f;
+            for (int i = 4; i >= 1; i--) using (SolidBrush f = new SolidBrush(Color.FromArgb(22, 0, 0, 0))) g.FillEllipse(f, o - i * Px(2), o - i * Px(2) + Px(2), c + i * Px(4), c + i * Px(4)); // golge
+            using (SolidBrush f = new SolidBrush(icinde ? Color.FromArgb(232, 40, 54) : Color.FromArgb(225, 58, 58, 64))) g.FillEllipse(f, o, o, c, c);
+            using (Pen k = new Pen(icinde ? Color.White : Color.FromArgb(225, 232, 90, 100), Px(3))) g.DrawEllipse(k, o + Px(2), o + Px(2), c - Px(4), c - Px(4));
+            using (Pen k = new Pen(Color.White, Px(icinde ? 5 : 4))) { k.StartCap = k.EndCap = LineCap.Round; g.DrawLine(k, m - u, m - u, m + u, m + u); g.DrawLine(k, m - u, m + u, m + u, m - u); }
+        }
+        if (hedefPencere == null) { hedefPencere = new SurukDugmesi(); hedefPencere.Text = "Kapatma hedefi"; }
+        hedefPencere.Goster(r, new Point(hedefOrta.X - b / 2, hedefOrta.Y - b / 2)); hedefIcinde = icinde;
+    }
+    int Bolum(Point n) { int e = 0; foreach (Pencere p in dizi) if (p.Ayrac && (p.Yer.Y + p.Yer.Height + Px(3) <= n.Y || (p.Yer.Y - Px(3) <= n.Y && p.Yer.X + p.BosSol < n.X))) e++; return e; }
+    protected override void OnMouseDown(MouseEventArgs e) {
+        Pencere p = e.Button == MouseButtons.Left ? Bul(e.Location) : null; tutulan = p == null ? IntPtr.Zero : p.H; tutusYeri = e.Location; if (p != null) tutusFarki = new Point(e.X - p.Yer.X, e.Y - p.Yer.Y); if (surukleniyor) Birak();
+    }
+    void Birak() { Birak(0); }
+    void Birak(int nasil) { // 0 yerine doner, 1 kapaniyor, 2 baska ekrana gitti
+        if (hedefPencere != null) { hedefPencere.Uc(hedefPencere.Konum, 0.6f, 0, nasil == 1 ? 380 : 150); hedefPencere = null; hedefIcinde = false; }
+        if (havada != null) { SurukDugmesi s = havada; havada = null; Pencere t = liste.Find(delegate(Pencere q) { return q.H == tutulan; }); int m = Px(16); if (nasil == 1 && t != null) s.Uc(new Point(hedefOrta.X - t.Yer.Width / 2 - m, hedefOrta.Y - t.Yer.Height / 2 - m), 0.15f, 0, 260); // yuvarlagin icine cekilir
+             else if (nasil == 2 || t == null) s.Uc(sonYer, 0.85f, 0, 160); else { Point y = PointToScreen(t.Yer.Location); s.Uc(new Point(y.X - m, y.Y - m), 1, 160, 170); } }
+        surukleniyor = false; tutulan = IntPtr.Zero; Cursor = Cursors.Default; Invalidate(); }
+    bool Surukle(Point n) {
+        if (tutulan == IntPtr.Zero) return false;
+        if (!surukleniyor) { if (Math.Abs(n.X - tutusYeri.X) < Px(10) && Math.Abs(n.Y - tutusYeri.Y) < Px(24)) return false; surukleniyor = true; uzak = false; Kilitle(); Point ub = PointToScreen(tutusYeri); hedefOrta = new Point(Math.Max(Ekran.Yer.Left + Px(60), Math.Min(Ekran.Yer.Right - Px(60), ub.X)), Top - Px(120)); HedefCiz(false); ipucu.SetToolTip(this, ""); Cursor = Cursors.SizeAll; }
+        if (Math.Abs(n.X - tutusYeri.X) > Px(40) || Math.Abs(n.Y - tutusYeri.Y) > Px(28)) uzak = true; surukYeri = n; Point im = PointToScreen(n); double ux = im.X - hedefOrta.X, uy = im.Y - hedefOrta.Y; bool ic = ux * ux + uy * uy <= Px(44) * Px(44);
+        hedefEkran = ClientRectangle.Contains(n) ? Bolum(n) : ic ? -2 : -1; Invalidate(); bool onceIc = hedefIcinde; if (ic != hedefIcinde) HedefCiz(ic);
+        Pencere t = liste.Find(delegate(Pencere q) { return q.H == tutulan; }); if (t == null) { Birak(); return true; }
+        if (havada == null) havada = new SurukDugmesi(); Point c = PointToScreen(n); sonYer = new Point(c.X - tutusFarki.X - Px(16), c.Y - tutusFarki.Y - Px(16));
+        havada.Goster(SurukResmi(t, hedefEkran == -2), sonYer); if (ic && !onceIc) hedefPencere.UsteAl(); // carpi dugmenin onunde
+        return true;
+    }
+    Point sonYer;
+    Bitmap SurukResmi(Pencere t, bool kapanir) { // yuvarlagin icindeyken kizarir
+        int m = Px(16); Bitmap b = new Bitmap(t.Yer.Width + 2 * m, t.Yer.Height + 2 * m, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using (Graphics g = Graphics.FromImage(b)) {
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            Rectangle r = new Rectangle(m, m, t.Yer.Width, t.Yer.Height); Color z = kapanir ? Color.FromArgb(176, 40, 52) : acik ? Color.White : Color.FromArgb(96, 100, 110);
+            Cizim.Dugme(g, r, z, olcek, acik, 8); int si = Px(14);
+            if (t.Simge != null) try { using (Bitmap s = t.Simge.ToBitmap()) g.DrawImage(s, new Rectangle(r.X + Px(5), r.Y + (r.Height - si) / 2, si, si)); } catch { }
+            using (SolidBrush f = new SolidBrush(acik && !kapanir ? Color.Black : Color.White)) using (StringFormat sf = Bicim()) g.DrawString(t.Kisa, t.Yazi ?? yazilar[0], f, new RectangleF(r.X + SolBosluk, r.Y, t.En, r.Height), sf);
+        }
+        return b;
+    }
+    void KapatBasla(Pencere p) { // programin kendi kapatmasi: kaydedilmemis is varsa sorar, soru gorunsun diye pencere one getirilir
+        IntPtr h = p.H; PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); System.Windows.Forms.Timer z = new System.Windows.Forms.Timer(); z.Interval = 700;
+        z.Tick += delegate { z.Dispose(); if (IsWindowVisible(h)) Git(h); Yenile(); }; z.Start();
+    }
+    void SurukCiz(Graphics g) { // hedef bolum aydinlanir
+        int e = 0, h = Px(38), bas = 0; int sat = 0, son = dizi.Count == 0 ? 0 : dizi[dizi.Count - 1].Yer.Y / h; Rectangle alan = Rectangle.Empty;
+        using (SolidBrush f = new SolidBrush(Color.FromArgb(acik ? 70 : 60, 60, 160, 255))) {
+            foreach (Pencere p in dizi) if (p.Ayrac) {
+                int s = p.Yer.Y / h, x = p.Yer.X + p.BosSol;
+                if (e == hedefEkran) { for (; sat < s; sat++, bas = 0) g.FillRectangle(f, bas, sat * h, Width - Px(42) - bas, h); g.FillRectangle(f, bas, s * h, x - bas, h); }
+                e++; sat = s; bas = x + CizgiEni;
+            }
+            if (e == hedefEkran) for (; sat <= son; sat++, bas = 0) g.FillRectangle(f, bas, sat * h, Width - Px(42) - bas, h);
+        }
+    }
+    void SurukBitir() {
+        Pencere p = liste.Find(delegate(Pencere q) { return q.H == tutulan; }); int hedef = hedefEkran; Birak(hedef == -2 ? 1 : hedef == -1 || (p != null && hedef == p.Ekr) ? 0 : 2); if (p == null || hedef == p.Ekr || hedef == -1) return; // ayni bolume birakmak = vazgecmek
+        IntPtr h = p.H; string ad = p.Kisa;
+        if (hedef == -2) { KapatBasla(p); return; }
+        Tasi.Basla(h, p.Ekr, hedef, delegate(bool ok) { try { BeginInvoke((MethodInvoker)delegate { if (ok) SetForegroundWindow(h); else Haber(D("Ta\u015f\u0131namad\u0131: ", "Could not move: ") + ad); Yenile(); }); } catch { } });
+    }
     protected override void OnMouseMove(MouseEventArgs e) {
+        if (Surukle(e.Location)) return;
         bool ku = KutuYeri.Contains(e.Location);
         if (ku != kutuUstunde) { kutuUstunde = ku; Invalidate(); }
         Pencere p = Bul(e.Location); IntPtr h = p == null ? IntPtr.Zero : p.H;
@@ -1060,6 +1236,8 @@ class Cubuk : Form {
     void OnizKapat() { bekle.Stop(); kapat.Stop(); if (oniz != null) { oniz.Close(); oniz = null; } }
     static void Git(IntPtr h) { if (IsIconic(h)) ShowWindowAsync(h, 9); SetForegroundWindow(h); }
     protected override void OnMouseUp(MouseEventArgs e) {
+        if (surukleniyor && !uzak && e.Button == MouseButtons.Left) { Pencere b0 = Bul(e.Location); if (b0 != null && b0.H == tutulan) Birak(); } // eli azicik kaydi: normal tiklama. Uzaklasip donduyse vazgecmistir
+        if (surukleniyor) { if (e.Button == MouseButtons.Left) SurukBitir(); else Birak(); return; } tutulan = IntPtr.Zero;
         Kilitle(); Pencere p = Bul(e.Location);
         if (e.Button == MouseButtons.Left && AyarYeri.Contains(e.Location)) { AyarAcKapat(); return; }
         if (e.Button == MouseButtons.Left && KutuYeri.Contains(e.Location)) { KutuAcKapat(); return; }

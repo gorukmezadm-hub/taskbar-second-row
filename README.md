@@ -16,6 +16,8 @@ Windows 10 let you drag the taskbar to two rows. Windows 11 doesn't, and once th
 - **Modern look.** Rounded, softly lit buttons that match Windows 11.
 - **Buttons size themselves.** They are wide when few windows are open and narrow as the row fills. When one row isn't enough, another appears.
 - **Windows of the same program stay together.** Classic and new Outlook count as one program.
+- **Grouped by screen.** With several screens, buttons follow the screens from left to right, with a thin dark red line between them. You can turn this off in settings.
+- **Drag to move or close.** Drag a button to another screen's section to move the window there, or into the ✕ circle that appears above to close it.
 - **Notifications you can see.** A flowing colour line appears under a window that wants attention and goes away when you open it.
 - **Large live previews.** Rest on a button for 2 seconds to see the window, even a minimized one. After that, other previews open at once until you click.
 - **Shortcut box.** The orange button on the right opens your own list of files, programs and scripts. Add one with **+**.
@@ -54,6 +56,8 @@ Versions before 1.2.2 don't have the button: download `SecondRow.zip` once and r
 |---|---|
 | Click a button | Bring the window to the front; click again to minimize it |
 | Hover | Show the full name; after 2 seconds, a large preview |
+| Drag a button to another screen's section | Move the window to that screen |
+| Drag a button into the ✕ circle | Close the window; drop it anywhere else to cancel |
 | Right-click a button | Close that window |
 | Right-click the row | Open the shortcuts folder or settings, or exit |
 | Click ⚡ | Open the shortcut box |
@@ -66,7 +70,7 @@ A blue line marks the selected window. When none is selected, a light blue line 
 ## Good to know
 
 - Tested on one PC: Windows 11 26H2 (build 26300), with one screen at 100% scaling and with three screens, the main one at 125%.
-- It appears on the primary screen only.
+- The row appears on the primary screen only, but lists the windows of all screens.
 - The translations haven't been checked by native speakers. Corrections are welcome.
 - Some notification checks read English text from the Windows taskbar. On other display languages the colour line may miss some notifications or show extra ones.
 - Programs with no open window have no button, so their notifications appear only on the Windows taskbar.
@@ -97,6 +101,8 @@ Windows 10'da görev çubuğu iki sıra yapılabiliyordu, Windows 11'de yapılam
 - **Modern görünüm.** Yuvarlak köşeli, hafif gölgeli düğmeler.
 - **Kendiliğinden ayarlanan genişlik.** Az pencerede düğmeler geniş, çok pencerede dardır. Sığmazsa yeni sıra açılır.
 - **Aynı programın pencereleri yan yana durur.**
+- **Ekranlara göre ayırma.** Birden çok ekranda düğmeler ekranların sırasıyla soldan sağa dizilir, aralarında ince bordo bir çizgi durur. Ayarlardan kapatılabilir.
+- **Sürükleyerek taşıma ve kapatma.** Düğmeyi başka ekranın bölümüne bırakınca pencere o ekrana geçer; yukarıda çıkan çarpılı yuvarlağa bırakınca kapanır.
 - **Bildirim çizgisi.** Dikkat isteyen pencerenin altında renkli bir çizgi akar, pencereyi açınca söner.
 - **Büyük canlı önizleme.** Bir düğmenin üstünde 2 saniye bekleyince pencere büyük görünür. Sonra, siz tıklayana kadar öbürleri beklemeden açılır.
 - **Kısayol kutusu.** Sağdaki turuncu düğme kendi dosya, program ve betik listenizi açar.
@@ -109,4 +115,4 @@ Windows 10'da görev çubuğu iki sıra yapılabiliyordu, Windows 11'de yapılam
 
 **Kapatmak:** Çubuğa sağ tıklayıp **İkinci çubuğu kapat** deyin.
 
-**Sınırlar:** Tek bilgisayarda, Windows 11 26H2 ile, tek ekranda ve üç ekranda denendi. Yalnız ana ekranda görünür. Bildirimlerin bir kısmı İngilizce Windows metinlerine bakar; Türkçe Windows'ta eksik veya fazla yanabilir. İnternete yalnız siz **Güncelle** düğmesine basınca ve yalnız GitHub'a bağlanır. Kayıt tutmaz.
+**Sınırlar:** Tek bilgisayarda, Windows 11 26H2 ile, tek ekranda ve üç ekranda denendi. Çubuk yalnız ana ekranda görünür, ama bütün ekranlardaki pencereleri gösterir. Bildirimlerin bir kısmı İngilizce Windows metinlerine bakar; Türkçe Windows'ta eksik veya fazla yanabilir. İnternete yalnız siz **Güncelle** düğmesine basınca ve yalnız GitHub'a bağlanır. Kayıt tutmaz.
